@@ -17,6 +17,8 @@ final class AppSettings: ObservableObject {
     @Published var backgroundAnimation: Bool { didSet { save() } }
     /// MAX и подобные — мимо туннеля в «Обходе РФ» (IsolatedApps).
     @Published var isolateRuApps: Bool { didSet { save() } }
+    /// Режим туннеля: весь трафик всех программ через VPN (TunHelper).
+    @Published var tunMode: Bool { didSet { save() } }
     @Published var routing: RoutingConfig { didSet { save() } }
 
     var palette: Palette { .named(paletteID) }
@@ -42,6 +44,7 @@ final class AppSettings: ObservableObject {
         var backgroundAnimation = true
         // Необязательное: старый файл без поля читается, по умолчанию — вкл.
         var isolateRuApps: Bool?
+        var tunMode: Bool?
         var routing = RoutingPreset.bypassRU.make()
     }
 
@@ -63,6 +66,7 @@ final class AppSettings: ObservableObject {
         pingOnLaunch = payload.pingOnLaunch
         backgroundAnimation = payload.backgroundAnimation
         isolateRuApps = payload.isolateRuApps ?? true
+        tunMode = payload.tunMode ?? false
         // В демо — нейтральная маршрутизация с выдуманными доменами: на
         // скриншотах не должно оказаться ничего из настоящих настроек.
         if DemoMode.isOn {
@@ -92,6 +96,7 @@ final class AppSettings: ObservableObject {
                               pingOnLaunch: pingOnLaunch,
                               backgroundAnimation: backgroundAnimation,
                               isolateRuApps: isolateRuApps,
+                              tunMode: tunMode,
                               routing: routing)
         guard let data = try? JSONEncoder().encode(payload) else { return }
         try? Paths.writePrivate(data, to: Paths.settings)

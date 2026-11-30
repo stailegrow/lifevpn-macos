@@ -217,6 +217,13 @@ struct SettingsTab: View {
                 .foregroundStyle(palette.textSecondary.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
 
+            Toggle(L.t("Весь трафик через VPN (режим туннеля)", "All traffic through the VPN (tunnel mode)"), isOn: $settings.tunMode)
+            Text(L.t("Как на телефоне: в VPN идут все программы, даже те, что не смотрят на системный прокси (Telegram, игры). macOS спросит пароль администратора один раз за запуск Life VPN. Действует со следующего подключения.",
+                     "Like on the phone: every app goes through the VPN, even those that ignore the system proxy (Telegram, games). macOS asks for the administrator password once per Life VPN launch. Applies from the next connection."))
+                .font(Typography.body(10))
+                .foregroundStyle(palette.textSecondary.opacity(0.8))
+                .fixedSize(horizontal: false, vertical: true)
+
             Toggle(L.t("Живой фон", "Animated background"), isOn: $settings.backgroundAnimation)
             Toggle(L.t("Замерять задержку при запуске", "Measure latency at launch"), isOn: $settings.pingOnLaunch)
             Toggle(L.t("Подключаться при запуске", "Connect at launch"), isOn: $settings.autoConnectOnLaunch)

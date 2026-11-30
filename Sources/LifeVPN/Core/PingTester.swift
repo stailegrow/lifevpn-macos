@@ -8,6 +8,12 @@ import Foundation
 /// через который пойдёт трафик, и не требует прав.
 enum PingTester {
 
+    /// В режиме туннеля весь трафик программы уходит в utun, и замер мерил
+    /// бы путь через подключённый сервер. Поэтому сокет замера привязываем
+    /// к физическому интерфейсу (IP_BOUND_IF), как делает и само ядро.
+    /// nil — без привязки (режим системного прокси).
+    nonisolated(unsafe) static var boundInterface: String?
+
     /// Одиночный замер врёт: в первую попытку попадает резолв имени, а
     /// параллельные замеры мешают друг другу. Поэтому греем соединение,
     /// делаем несколько попыток и берём медиану.
@@ -93,6 +99,15 @@ enum PingTester {
 
         var enabled: Int32 = 1
         setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        if let name = boundInterface {
+            var index = UInt32(if_nametoindex(name))
+            if index != 0 {
+                // IP_BOUND_IF = 25, IPV6_BOUND_IF = 125 (<netinet/in.h>, <netinet6/in6.h>)
+                let level = address.ai_family == AF_INET6 ? IPPROTO_IPV6 : IPPROTO_IP
+                let option: Int32 = address.ai_family == AF_INET6 ? 125 : 25
+                setsockopt(descriptor, level, option, &index, socklen_t(MemoryLayout<UInt32>.size))
+            }
+        }
 
         let flags = fcntl(descriptor, F_GETFL, 0)
         guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) >= 0 else { return nil }

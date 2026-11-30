@@ -24,7 +24,20 @@ enum XrayConfigBuilder {
         var selfProcess: [String] = []
         /// Программы, которые идут мимо туннеля (MAX и подобные, см. IsolatedApps).
         var isolatedProcesses: [String] = []
+        /// Режим туннеля: utun от службы (TunHelper). nil — только прокси.
+        var tun: Tun?
         var routing: RoutingConfig = RoutingPreset.global.make()
+
+        struct Tun {
+            /// Имя готового интерфейса (utunN) — дескриптор ядро берёт из XRAY_TUN_FD.
+            var name: String
+            /// DNS системы до туннеля: для «своих доменов» вместо `localhost`.
+            var systemDNS: [String] = []
+            /// Адрес сервера, разрешённый заранее, ещё до подмены DNS. Иначе
+            /// ядро спрашивало бы адрес своего же сервера у себя же через
+            /// туннель, которому этот сервер и нужен.
+            var serverHosts: [String: [String]] = [:]
+        }
 
         init(socksPort: Int = 10808, httpPort: Int = 10809,
              logLevel: String = "warning", logPath: String? = nil,
@@ -32,7 +45,9 @@ enum XrayConfigBuilder {
              metrics: Bool = false,
              selfProcess: [String] = [],
              isolatedProcesses: [String] = [],
+             tun: Tun? = nil,
              routing: RoutingConfig = RoutingPreset.global.make()) {
+            self.tun = tun
             self.accessLogPath = accessLogPath
             self.metrics = metrics
             self.selfProcess = selfProcess
@@ -63,13 +78,22 @@ enum XrayConfigBuilder {
             log["dnsLog"] = false
         }
 
+        var proxy = outbound(for: config)
+        if options.tun != nil, var stream = proxy["streamSettings"] as? [String: Any] {
+            // Адрес сервера — из hosts встроенного DNS, не системным резолвером.
+            var sockopt = stream["sockopt"] as? [String: Any] ?? [:]
+            sockopt["domainStrategy"] = "UseIP"
+            stream["sockopt"] = sockopt
+            proxy["streamSettings"] = stream
+        }
         var root: [String: Any] = [
             "log": log,
             "inbounds": inbounds(options),
-            "outbounds": [outbound(for: config), directOutbound(), blockOutbound()],
+            "outbounds": [proxy, directOutbound(), blockOutbound()]
+                + (options.tun == nil ? [] : [dnsOutbound()]),
             "routing": routing(options.routing, extra: options)
         ]
-        if let dns = dns(options.routing) {
+        if let dns = dns(options.routing, tun: options.tun) {
             root["dns"] = dns
         }
         if options.metrics {
@@ -80,6 +104,10 @@ enum XrayConfigBuilder {
         }
         return root
     }
+
+    /// Тег входа туннеля и выхода, который отвечает на DNS-запросы из него.
+    static let tunTag = "tun"
+    static let dnsOutboundTag = "dns-out"
 
     private static func inbounds(_ options: Options) -> [[String: Any]] {
         let sniffing: [String: Any] = [
@@ -106,7 +134,37 @@ enum XrayConfigBuilder {
                 "settings": [:] as [String: Any],
                 "sniffing": sniffing
             ]
+        ] + (options.tun.map { [tunInbound($0)] } ?? [])
+    }
+
+    /// Вход туннеля. Свои соединения ядро держит вне utun само:
+    /// autoOutboundsInterface «auto» привязывает каждый его сокет к
+    /// физическому интерфейсу с маршрутом по умолчанию (IP_BOUND_IF) и
+    /// следит за сменой сети. routeOnly: имя из TLS/HTTP нужно только
+    /// правилам, а соединение остаётся на том IP, который выбрал клиент.
+    private static func tunInbound(_ tun: Options.Tun) -> [String: Any] {
+        [
+            "tag": tunTag,
+            "protocol": "tun",
+            "settings": [
+                "name": tun.name,
+                "MTU": TunShared.mtu,
+                "autoOutboundsInterface": "auto"
+            ] as [String: Any],
+            "sniffing": [
+                "enabled": true,
+                "destOverride": ["http", "tls", "quic"],
+                "routeOnly": true
+            ] as [String: Any]
         ]
+    }
+
+    /// Отвечает на DNS-запросы из туннеля своим DNS (секция `dns`):
+    /// российские имена — местным резолвером, остальные — удалённым.
+    /// Запросы не A/AAAA отклоняются сразу, чтобы система не ждала тайм-аута.
+    private static func dnsOutbound() -> [String: Any] {
+        ["tag": dnsOutboundTag, "protocol": "dns",
+         "settings": ["nonIPQuery": "reject"] as [String: Any]]
     }
 
     /// Стратегия резолва — в sockopt: в самом freedom она устарела с ядра 26.9,
@@ -126,6 +184,24 @@ enum XrayConfigBuilder {
     /// Диапазоны перечислены явно, а не через `geoip:private`: за именами
     /// geoip-групп ядро лезет в geoip.dat, и без базы падает при старте.
     /// Эти девять строк работают всегда и ни от чего не зависят.
+    /// Сети Telegram (core.telegram.org/resources/cidr.txt).
+    static let telegramRanges = [
+        "91.105.192.0/23",
+        "91.108.4.0/22",
+        "91.108.8.0/22",
+        "91.108.12.0/22",
+        "91.108.16.0/22",
+        "91.108.20.0/22",
+        "91.108.56.0/22",
+        "95.161.64.0/20",
+        "149.154.160.0/20",
+        "185.76.151.0/24",
+        "2001:67c:4e8::/48",
+        "2001:b28:f23c::/47",
+        "2001:b28:f23f::/48",
+        "2a0a:f280::/32"
+    ]
+
     static let privateRanges = [
         "127.0.0.0/8",
         "10.0.0.0/8",
@@ -150,6 +226,12 @@ enum XrayConfigBuilder {
 
     static func routing(_ config: RoutingConfig, extra: Options? = nil) -> [String: Any] {
         var rules: [[String: Any]] = []
+
+        // Туннель: любой DNS-запрос из него (системный DNS на время туннеля —
+        // адрес внутри utun) отвечает ядро. Первым правилом, раньше блока QUIC.
+        if extra?.tun != nil {
+            rules.append(["type": "field", "inboundTag": [tunTag], "port": "53", "outboundTag": dnsOutboundTag])
+        }
 
         // Счётчики — только своему процессу; всем остальным это имя закрыто.
         if let extra, extra.metrics {
@@ -178,10 +260,16 @@ enum XrayConfigBuilder {
             rules.append(["type": "field", "ip": privateRanges, "outboundTag": "direct"])
         }
 
+
         append(&rules, domains: config.blockSites, ips: config.blockIP, tag: "block")
         // Свои домены — раньше правил «через туннель»: список задан руками
         // и должен побеждать любые общие категории.
         append(&rules, domains: config.effectiveDirectDomains, ips: [], tag: "direct")
+        // Telegram ходит к своим серверам по голым IP, без имени — доменные
+        // правила его не видят. Его диапазоны всегда в туннель, в любом
+        // режиме: напрямую из России эти адреса режут, и картинки с видео
+        // не грузятся. Раньше общих правил «напрямую», чтобы те не перехватили.
+        rules.append(["type": "field", "ip": telegramRanges, "outboundTag": "proxy"])
         append(&rules, domains: config.proxySites, ips: config.proxyIP, tag: "proxy")
         append(&rules, domains: config.directSites, ips: config.directIP, tag: "direct")
 
@@ -208,20 +296,36 @@ enum XrayConfigBuilder {
     /// Без этого обход РФ работает наполовину: имя российского сайта уходит
     /// на зарубежный резолвер, тот отдаёт чужой адрес ближайшего узла CDN,
     /// и сайт открывается через туннель вопреки правилу.
-    static func dns(_ config: RoutingConfig) -> [String: Any]? {
-        guard !config.remoteDNS.isEmpty || !config.domesticDNS.isEmpty
+    /// Резервный DNS туннеля, если в правилах свой не задан: системный DNS
+    /// на время туннеля — само ядро, и без серверов оно спрашивало бы себя.
+    static let tunFallbackDNS = ["1.1.1.1", "8.8.8.8"]
+
+    static func dns(_ config: RoutingConfig, tun: Options.Tun? = nil) -> [String: Any]? {
+        guard tun != nil || !config.remoteDNS.isEmpty || !config.domesticDNS.isEmpty
                 || !config.effectiveDirectDomains.isEmpty else { return nil }
 
         var servers: [Any] = []
         // Свои домены резолвит система: внутреннее имя знает только
-        // корпоративный резолвер, публичные о нём не слышали.
+        // корпоративный резолвер, публичные о нём не слышали. В туннеле
+        // «система» — это само ядро, поэтому спрашиваем прежние серверы
+        // системы напрямую.
         let localDomains = config.effectiveDirectDomains
         if !localDomains.isEmpty {
-            servers.append([
-                "address": "localhost",
-                "domains": localDomains,
-                "skipFallback": true
-            ] as [String: Any])
+            if let tun {
+                for address in tun.systemDNS.prefix(2) {
+                    servers.append([
+                        "address": address,
+                        "domains": localDomains,
+                        "skipFallback": true
+                    ] as [String: Any])
+                }
+            } else {
+                servers.append([
+                    "address": "localhost",
+                    "domains": localDomains,
+                    "skipFallback": true
+                ] as [String: Any])
+            }
         }
         if !config.domesticDNS.isEmpty, !config.directSites.isEmpty {
             servers.append([
@@ -232,12 +336,18 @@ enum XrayConfigBuilder {
         }
         if !config.remoteDNS.isEmpty {
             servers.append(config.remoteDNS)
+        } else if tun != nil {
+            servers.append(contentsOf: tunFallbackDNS)
         }
         guard !servers.isEmpty else { return nil }
 
         var dns: [String: Any] = ["servers": servers]
-        if !config.dnsHosts.isEmpty {
-            dns["hosts"] = config.dnsHosts
+        var hosts: [String: Any] = config.dnsHosts
+        for (host, addresses) in tun?.serverHosts ?? [:] where !addresses.isEmpty {
+            hosts[host] = addresses
+        }
+        if !hosts.isEmpty {
+            dns["hosts"] = hosts
         }
         return dns
     }

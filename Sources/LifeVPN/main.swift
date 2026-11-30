@@ -3,6 +3,12 @@ import AppKit
 
 // Точка входа. Обычный запуск отдаём SwiftUI; с флагом --self-check вместо
 // интерфейса прогоняем внутренние проверки и выходим с кодом результата.
+// Служба режима туннеля (root): только utun, маршруты и DNS, без интерфейса
+// и без каталога пользователя. См. Core/TunHelper.swift.
+if let index = CommandLine.arguments.firstIndex(of: "--tun-helper") {
+    TunHelper.runAndExit(arguments: Array(CommandLine.arguments.dropFirst(index + 1)))
+}
+
 if CommandLine.arguments.contains("--self-check") {
     SelfCheck.runAndExit()
 }

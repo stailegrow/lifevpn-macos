@@ -1,4 +1,6 @@
 import Foundation
+import Darwin
+import Network
 
 enum ConnectionState: Equatable, Sendable {
     case disconnected
@@ -43,6 +45,8 @@ final class ConnectionManager: ObservableObject {
 
     private let core = XrayProcess()
     private var proxyApplied = false
+    /// Подключение идёт через туннель: при отключении службе нужно вернуть DNS.
+    private var tunActive = false
     /// Текущая команда подключения/отключения и её поколение (см. enqueue).
     private var operation: Task<Void, Never>?
     private var generation = 0
@@ -144,6 +148,21 @@ final class ConnectionManager: ObservableObject {
         let isolated = IsolatedApps.processes(for: routing, enabled: AppSettings.shared.isolateRuApps)
 
         do {
+            // Режим туннеля: utun от службы (первый раз за сеанс — пароль).
+            var tunnel: TunClient.Tunnel?
+            var tunOptions: XrayConfigBuilder.Options.Tun?
+            if AppSettings.shared.tunMode {
+                // Адрес сервера — заранее, пока системный DNS ещё настоящий.
+                let hosts = await Self.resolve(server.address)
+                guard !isStale(generation) else { return }
+                let opened = try await TunClient.shared.open()
+                tunActive = true
+                tunnel = opened
+                if isStale(generation) { Darwin.close(opened.fd); await tearDown(); return }
+                tunOptions = .init(name: opened.name, systemDNS: opened.systemDNS,
+                                   serverHosts: hosts.isEmpty ? [:] : [server.address: hosts])
+            }
+
             let options = XrayConfigBuilder.Options(
                 socksPort: socksPort,
                 httpPort: httpPort,
@@ -153,13 +172,20 @@ final class ConnectionManager: ObservableObject {
                 metrics: true,
                 selfProcess: selfProcess,
                 isolatedProcesses: isolated,
+                tun: tunOptions,
                 routing: routing
             )
             let json = try XrayConfigBuilder.makeJSON(for: server, options: options)
             try Paths.writePrivate(json, to: Paths.generatedConfig)
             RoutingLog.shared.reset()
 
-            try core.start(configPath: Paths.generatedConfig, logPath: Paths.coreLog)
+            if let tunnel {
+                defer { Darwin.close(tunnel.fd) }   // дескриптор теперь у ядра
+                try core.start(configPath: Paths.generatedConfig, logPath: Paths.coreLog, tunFD: tunnel.fd)
+                PingTester.boundInterface = tunnel.physical
+            } else {
+                try core.start(configPath: Paths.generatedConfig, logPath: Paths.coreLog)
+            }
 
             // Ядро с битым конфигом умирает почти мгновенно — ловим это здесь,
             // чтобы не успеть перевести систему на неработающий прокси.
@@ -177,15 +203,18 @@ final class ConnectionManager: ObservableObject {
                 throw Failure.noTunnel(log: log)
             }
 
-            // Часть настроек может примениться ещё до того, как enable()
-            // вернёт ошибку, поэтому считаем прокси тронутым заранее. Если
-            // enable() сам всё откатил, журнала не останется.
-            proxyApplied = true
-            do {
-                try SystemProxy.enable(socksPort: socksPort, httpPort: httpPort)
-            } catch {
-                proxyApplied = SystemProxy.hasPendingRecovery
-                throw error
+            // В туннеле системный прокси не нужен: весь трафик и так в utun.
+            if tunnel == nil {
+                // Часть настроек может примениться ещё до того, как enable()
+                // вернёт ошибку, поэтому считаем прокси тронутым заранее. Если
+                // enable() сам всё откатил, журнала не останется.
+                proxyApplied = true
+                do {
+                    try SystemProxy.enable(socksPort: socksPort, httpPort: httpPort)
+                } catch {
+                    proxyApplied = SystemProxy.hasPendingRecovery
+                    throw error
+                }
             }
             if isStale(generation) { await tearDown(); return }
 
@@ -239,6 +268,9 @@ final class ConnectionManager: ObservableObject {
         // успешным не объявляется, а журнал остаётся для следующего запуска.
         defer { core.stop() }
         _ = restoreSystemProxy()
+        // Служба вернёт DNS и выйдет; маршруты уйдут вместе с utun.
+        TunClient.shared.quitSynchronously()
+        tunActive = false
     }
 
     // MARK: - Скорость
@@ -316,8 +348,41 @@ final class ConnectionManager: ObservableObject {
     private func tearDown() async -> String? {
         RoutingLog.shared.end()
         SessionTraffic.shared.stop()
-        defer { core.stop() }
+        core.stop()
+        await closeTunnel()
         return restoreSystemProxy()
+    }
+
+    /// Ядро остановлено — utun с маршрутами исчез; служба возвращает DNS.
+    private func closeTunnel() async {
+        PingTester.boundInterface = nil
+        guard tunActive else { return }
+        tunActive = false
+        await TunClient.shared.close()
+    }
+
+    /// Адреса сервера (IPv4 и IPv6) — до подмены системного DNS.
+    nonisolated static func resolve(_ host: String) async -> [String] {
+        if IPv4Address(host) != nil || IPv6Address(host) != nil { return [] }
+        return await Task.detached {
+            var hints = addrinfo()
+            hints.ai_socktype = SOCK_STREAM
+            var list: UnsafeMutablePointer<addrinfo>?
+            guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { return [String]() }
+            defer { freeaddrinfo(list) }
+            var result: [String] = []
+            var cursor: UnsafeMutablePointer<addrinfo>? = first
+            while let entry = cursor {
+                var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(entry.pointee.ai_addr, entry.pointee.ai_addrlen, &buffer, socklen_t(buffer.count),
+                               nil, 0, NI_NUMERICHOST) == 0 {
+                    let text = String(cString: buffer)
+                    if !result.contains(text) { result.append(text) }
+                }
+                cursor = entry.pointee.ai_next
+            }
+            return result
+        }.value
     }
 
     private func handleCoreCrash(code: Int32) {
@@ -329,6 +394,8 @@ final class ConnectionManager: ObservableObject {
         generation += 1
         operation?.cancel()
         let restoreError = restoreSystemProxy()
+        // Ядро упало — utun уже нет; DNS системе возвращаем сразу.
+        Task { await closeTunnel() }
         let log = XrayProcess.readLog(at: Paths.coreLog, lines: 8)
         externalIP = nil
         connectedSince = nil

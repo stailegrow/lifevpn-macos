@@ -640,6 +640,70 @@ enum SelfCheck {
             try expect(entry.enabled && entry.authenticated == true, "authenticated")
         }
 
+        check("режим туннеля: вход tun, DNS из туннеля отвечает ядро, адрес сервера заранее") {
+            let config = try LinkParser.parse(Sample.realityTCP)
+            var routing = RoutingPreset.global.make()
+            routing.directDomains = ["corp.example"]
+            let tun = XrayConfigBuilder.Options.Tun(name: "utun9", systemDNS: ["192.168.1.1"],
+                                                    serverHosts: [config.address: ["203.0.113.7"]])
+            let tree = XrayConfigBuilder.makeTree(for: config, options: .init(tun: tun, routing: routing))
+            let inbounds = try unwrap(tree["inbounds"] as? [[String: Any]], "inbounds")
+            let tunIn = try unwrap(inbounds.first { $0["protocol"] as? String == "tun" }, "вход tun")
+            let settings = try unwrap(tunIn["settings"] as? [String: Any], "settings")
+            try equal(settings["name"] as? String, "utun9", "имя utun")
+            try equal(settings["autoOutboundsInterface"] as? String, "auto", "свои сокеты ядра мимо utun")
+            try expect(tunIn["listen"] == nil && tunIn["port"] == nil, "tun ничего не слушает")
+            let outbounds = try unwrap(tree["outbounds"] as? [[String: Any]], "outbounds")
+            try expect(outbounds.contains { $0["tag"] as? String == "dns-out" && $0["protocol"] as? String == "dns" }, "выход dns-out")
+            let proxyStream = try unwrap(outbounds[0]["streamSettings"] as? [String: Any], "stream")
+            let sockopt = try unwrap(proxyStream["sockopt"] as? [String: Any], "sockopt")
+            try equal(sockopt["domainStrategy"] as? String, "UseIP", "адрес сервера — встроенным DNS")
+            let rules = try unwrap((tree["routing"] as? [String: Any])?["rules"] as? [[String: Any]], "rules")
+            try equal(rules[0]["inboundTag"] as? [String], ["tun"], "первое правило — DNS из туннеля")
+            try equal(rules[0]["outboundTag"] as? String, "dns-out", "в dns-out")
+            let dns = try unwrap(tree["dns"] as? [String: Any], "dns")
+            let servers = try unwrap(dns["servers"] as? [Any], "servers")
+            let text = String(describing: servers)
+            try expect(!text.contains("localhost"), "в туннеле нет localhost: он спрашивал бы сам себя")
+            try expect(text.contains("192.168.1.1"), "свои домены — прежним DNS системы")
+            try expect(text.contains("1.1.1.1"), "резервный DNS туннеля")
+            let hosts = try unwrap(dns["hosts"] as? [String: Any], "hosts")
+            try equal(hosts[config.address] as? [String], ["203.0.113.7"], "адрес сервера в hosts")
+        }
+
+        check("IP Telegram — в туннель в «Обходе РФ» и «Глобально», раньше правил «напрямую»") {
+            for preset in [RoutingPreset.bypassRU, RoutingPreset.global] {
+                let rules = try unwrap(XrayConfigBuilder.routing(preset.make())["rules"] as? [[String: Any]], "rules")
+                let index = try unwrap(rules.firstIndex { ($0["ip"] as? [String])?.contains("149.154.160.0/20") == true }, "правило Telegram")
+                try equal(rules[index]["outboundTag"] as? String, "proxy", "через туннель")
+                // С голыми IP Telegram спорят только IP-правила «напрямую»
+                // (кроме локальных сетей); доменные его соединений не видят.
+                let firstDirect = rules.firstIndex {
+                    guard $0["outboundTag"] as? String == "direct", let ips = $0["ip"] as? [String] else { return false }
+                    return ips != XrayConfigBuilder.privateRanges
+                }
+                if let firstDirect { try expect(index < firstDirect, "раньше правил «напрямую»") }
+            }
+        }
+
+        check("без туннеля конфиг прежний: ни tun, ни dns-out") {
+            let config = try LinkParser.parse(Sample.realityTCP)
+            let tree = XrayConfigBuilder.makeTree(for: config, options: .init())
+            let inbounds = try unwrap(tree["inbounds"] as? [[String: Any]], "inbounds")
+            try equal(inbounds.count, 2, "только socks и http")
+            let outbounds = try unwrap(tree["outbounds"] as? [[String: Any]], "outbounds")
+            try expect(!outbounds.contains { $0["tag"] as? String == "dns-out" }, "нет dns-out")
+        }
+
+        check("запуск службы туннеля: команда экранирована") {
+            try equal(TunClient.shellQuote("/Applications/Life VPN.app/x'y"), "'/Applications/Life VPN.app/x'\\''y'", "оболочка")
+            try equal(TunClient.appleScriptEscape("a\"b\\c"), "a\\\"b\\\\c", "AppleScript")
+            try expect(TunShared.socketPath(uid: 501).hasPrefix("/var/run/"), "сокет в /var/run")
+            let reply = try JSONDecoder().decode(TunShared.Reply.self, from: Data(#"{"ok":true,"name":"utun5","dns":["10.0.0.1"],"physical":"en0"}"#.utf8))
+            try equal(reply.name, "utun5", "ответ службы")
+            try equal(reply.physical, "en0", "физический интерфейс")
+        }
+
         check("ссылка для Telegram добавляет SOCKS-прокси Life VPN на 127.0.0.1") {
             let url = try unwrap(SettingsTab.telegramProxyURL(port: 10808), "url")
             try equal(url.absoluteString, "tg://socks?server=127.0.0.1&port=10808", "ссылка tg://socks")
