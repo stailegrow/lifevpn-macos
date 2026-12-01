@@ -1,0 +1,14 @@
+name: Tunnel HTTPS diagnostic
+on:
+  push:
+    branches: [codex/macos-tun-https-check]
+jobs:
+  https:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash Scripts/fetch-xray.sh native
+      - run: |
+          cat Sources/LifeVPN/Core/TunHelper.swift Scripts/tunnel-https-check.swift > "$RUNNER_TEMP/main.swift"
+          swiftc Sources/LifeVPN/Core/TunShared.swift Sources/LifeVPN/Core/Localization.swift "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/check-tunnel-https"
+          sudo -n "$RUNNER_TEMP/check-tunnel-https" "$PWD/Sources/LifeVPN/Resources/xray" "$RUNNER_TEMP"
