@@ -263,9 +263,8 @@ enum XrayConfigBuilder {
 
 
         append(&rules, domains: config.blockSites, ips: config.blockIP, tag: "block")
-        // Свои домены — раньше правил «через туннель»: список задан руками
-        // и должен побеждать любые общие категории.
-        append(&rules, domains: config.effectiveDirectDomains, ips: [], tag: "direct")
+        // Ручные исключения имеют приоритет над общими категориями VPN.
+        append(&rules, domains: config.effectiveDirectDomains, ips: config.effectiveDirectIPs, tag: "direct")
         // Telegram ходит к своим серверам по голым IP, без имени — доменные
         // правила его не видят. Его диапазоны всегда в туннель, в любом
         // режиме: напрямую из России эти адреса режут, и картинки с видео

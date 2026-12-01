@@ -79,6 +79,7 @@ enum SelfCheck {
         checkSubscriptionDecoding()
         checkStoreSync()
         checkRouting()
+        MainActor.assumeIsolated { checkRoutingSettings() }
         checkPingStatistics()
         checkSecurityHardening()
 
@@ -385,6 +386,35 @@ enum SelfCheck {
             try expect(!hasPrivate, "правило локальной сети должно исчезнуть")
         }
 
+        check("маска домена используется и для маршрута, и для системного DNS") {
+            var config = RoutingPreset.global.make()
+            config.bypassLAN = false
+            config.directDomains = ["*.Example.ru"]
+            let routing = XrayConfigBuilder.routing(config)
+            let rules = try unwrap(routing["rules"] as? [[String: Any]], "rules")
+            try expect(rules.contains { $0["outboundTag"] as? String == "direct" &&
+                ($0["domain"] as? [String])?.contains("domain:example.ru") == true }, "маска домена в direct")
+            let servers = try unwrap(XrayConfigBuilder.dns(config)?["servers"] as? [[String: Any]], "DNS servers")
+            try equal(servers.first?["address"] as? String, "localhost", "системный DNS")
+            try equal(servers.first?["domains"] as? [String], ["domain:example.ru"], "маска системного DNS")
+        }
+
+        check("ручные CIDR в обоих режимах идут в IP-правило и не добавляются в DNS") {
+            let ranges = ["192.0.2.0/24", "2001:db8::/32", "198.51.100.4"]
+            for preset in RoutingPreset.all {
+                var config = preset.make()
+                config.bypassLAN = false
+                config.directDomains = ranges
+                let rules = try unwrap(XrayConfigBuilder.routing(config)["rules"] as? [[String: Any]], "rules")
+                let manual = try unwrap(rules.firstIndex { ($0["ip"] as? [String]) == ranges }, "ручное IP-правило")
+                let proxy = try unwrap(rules.firstIndex { $0["outboundTag"] as? String == "proxy" }, "правило proxy")
+                try equal(rules[manual]["outboundTag"] as? String, "direct", preset.id)
+                try expect(manual < proxy, "ручное IP-правило до категорий VPN")
+                let dns = String(describing: XrayConfigBuilder.dns(config))
+                try expect(!ranges.contains { dns.contains($0) }, "числовые адреса не резолвятся")
+            }
+        }
+
         check("свои домены идут напрямую и раньше правил туннеля") {
             var config = RoutingPreset.bypassRU.make()
             config.directDomains = ["mail.example.com"]
@@ -452,6 +482,44 @@ enum SelfCheck {
         check("domainStrategy у обхода — IPIfNonMatch") {
             let routing = XrayConfigBuilder.routing(RoutingPreset.bypassRU.make())
             try equal(routing["domainStrategy"] as? String, "IPIfNonMatch", "стратегия")
+        }
+    }
+
+    @MainActor
+    private static func checkRoutingSettings() {
+        check("пресеты сохраняют список исключений, обход LAN и тему на диске") {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let url = directory.appendingPathComponent("settings.json")
+            let settings = AppSettings(settingsURL: url)
+            try equal(settings.paletteID, Palette.panel.id, "новая тема по умолчанию")
+            try equal(Palette.all.first?.id, Palette.panel.id, "первая тема")
+            settings.paletteID = Palette.amoled.id
+            let manual = ["mail.example.ru", "*.example.ru", "192.0.2.0/24", "2001:db8::/32"]
+            settings.routing.directDomains = manual
+            settings.routing.bypassLAN = false
+
+            settings.applyRoutingPreset(.global)
+            let global = AppSettings(settingsURL: url)
+            try equal(global.routing.presetID, RoutingPreset.global.id, "сохранённый пресет")
+            try expect(!global.routing.needsGeoAssets, "старые категории не переезжают в глобальный пресет")
+            try equal(global.routing.directDomains, manual, "сохранённые исключения")
+            try expect(!global.routing.bypassLAN, "сохранён выбор обхода LAN")
+            try equal(global.paletteID, Palette.amoled.id, "сохранён выбранный цвет")
+
+            global.applyRoutingPreset(.bypassRU)
+            let bypass = AppSettings(settingsURL: url)
+            try expect(bypass.routing.needsGeoAssets, "категории обхода РФ применены")
+            try equal(bypass.routing.directDomains, manual, "сохранены исключения после возврата")
+            try expect(!bypass.routing.bypassLAN, "возврат сохраняет выбор обхода LAN")
+        }
+
+        check("неверный CIDR не становится доменным исключением") {
+            for invalid in ["", "192.0.2.0/33", "2001:db8::/129", "203.0.113.1/", "https://example.ru", "*example.ru"] {
+                try expect(DirectException(invalid) == nil, "принята неверная запись: \(invalid)")
+            }
+            try equal(DirectException("*.пример.рф"), .domain("domain:xn--e1afmkfd.xn--p1ai"), "IDN")
         }
     }
 

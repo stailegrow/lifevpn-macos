@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// Правила маршрутизации: что идёт в туннель, что мимо, что режется.
 struct RoutingConfig: Codable, Hashable, Sendable {
@@ -17,23 +18,34 @@ struct RoutingConfig: Codable, Hashable, Sendable {
     /// станет недоступно, пока VPN включён.
     var bypassLAN: Bool = true
 
-    /// Домены, которые всегда идут мимо туннеля и резолвятся системным DNS.
-    ///
-    /// Ради корпоративных ресурсов. Одного правила маршрутизации мало:
-    /// внутреннего имени нет ни на одном публичном резолвере, а мы отправляли
-    /// все неизвестные домены на 8.8.8.8 через туннель — оттуда приходил
-    /// отказ, и до правил дело просто не доходило.
+    /// Список пользователя. Имя поля сохранено для старых settings.json.
     var directDomains: [String] = []
 
-    /// Что добавляется к списку автоматически при включённом обходе LAN:
-    /// имена без точки (внутренние хосты вроде `mail`, `wiki`) и зона .local.
     static let localDomainPatterns = ["regexp:^[^.]+$", "domain:local"]
 
+    var directExceptions: [DirectException] { directDomains.compactMap(DirectException.init) }
+
     var effectiveDirectDomains: [String] {
-        let manual = directDomains
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+        let manual = directExceptions.compactMap { exception -> String? in
+            if case let .domain(value) = exception { return value }
+            return nil
+        }
         return bypassLAN ? manual + Self.localDomainPatterns : manual
+    }
+
+    var effectiveDirectIPs: [String] {
+        directExceptions.compactMap { exception in
+            if case let .ip(value) = exception { return value }
+            return nil
+        }
+    }
+
+    func selecting(_ preset: RoutingPreset) -> RoutingConfig {
+        guard presetID != preset.id else { return self }
+        var config = preset.make()
+        config.bypassLAN = bypassLAN
+        config.directDomains = directDomains
+        return config
     }
 
     /// IPIfNonMatch — если по домену правило не нашлось, домен резолвится
@@ -54,10 +66,64 @@ struct RoutingConfig: Codable, Hashable, Sendable {
     /// из файлов, и без них оно падает при старте.
     var needsGeoAssets: Bool {
         let all = directSites + proxySites + blockSites + directIP + proxyIP + blockIP
+                  + effectiveDirectDomains
         return all.contains { $0.hasPrefix("geosite:") || $0.hasPrefix("geoip:") }
     }
 
     var preset: RoutingPreset? { RoutingPreset.all.first { $0.id == presetID } }
+}
+
+enum DirectException: Equatable {
+    case domain(String)
+    case ip(String)
+
+    init?(_ rawValue: String) {
+        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        let address = value.split(separator: "/", omittingEmptySubsequences: false)
+        let host = String(address[0])
+        let bits = IPv4Address(host) != nil ? 32 : IPv6Address(host) != nil ? 128 : 0
+        if bits > 0 {
+            if address.count == 1 {
+                self = .ip(host)
+                return
+            }
+            guard address.count == 2, address[1].utf8.allSatisfy({ (48...57).contains($0) }),
+                  let prefix = Int(address[1]), (0...bits).contains(prefix) else { return nil }
+            self = .ip("\(host)/\(prefix)")
+            return
+        }
+
+        for prefix in ["domain:", "full:"] where value.hasPrefix(prefix) {
+            guard let name = Self.hostname(String(value.dropFirst(prefix.count))) else { return nil }
+            self = .domain(prefix + name)
+            return
+        }
+        // Понимаем явные правила Xray, которые уже могли быть в сохранённом списке.
+        for prefix in ["keyword:", "regexp:", "geosite:"] where value.hasPrefix(prefix) {
+            guard value.count > prefix.count else { return nil }
+            self = .domain(value)
+            return
+        }
+        let wildcard = value.hasPrefix("*.")
+        guard let name = Self.hostname(wildcard ? String(value.dropFirst(2)) : value) else { return nil }
+        self = .domain(wildcard ? "domain:" + name : name)
+    }
+
+    private static func hostname(_ input: String) -> String? {
+        let name = input.hasSuffix(".") ? String(input.dropLast()) : input
+        let lowercased = name.lowercased()
+        guard !lowercased.isEmpty,
+              lowercased.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "_" }),
+              let host = URL(string: "https://\(lowercased)")?.host(percentEncoded: false),
+              host.utf8.count <= 253 else { return nil }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.allSatisfy({ label in
+            !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-"
+                && label.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 }
+        }), labels.count == 1 || labels.last?.allSatisfy(\.isNumber) == false else { return nil }
+        return host
+    }
 }
 
 struct RoutingPreset: Identifiable, Sendable {
@@ -77,8 +143,8 @@ struct RoutingPreset: Identifiable, Sendable {
         id: "global",
         titleRU: "Глобально",
         titleEN: "Global",
-        subtitleRU: "Весь трафик через VPN, мимо идут только локальные адреса",
-        subtitleEN: "All traffic through the VPN; only local addresses go around it",
+        subtitleRU: "Весь трафик через VPN, кроме заданных исключений",
+        subtitleEN: "All traffic through the VPN except configured exceptions",
         make: {
             var config = RoutingConfig()
             config.presetID = "global"

@@ -25,15 +25,15 @@ final class AppSettings: ObservableObject {
     var palette: Palette { .named(paletteID) }
 
     func applyRoutingPreset(_ preset: RoutingPreset) {
-        routing = preset.make()
+        routing = routing.selecting(preset)
     }
 
     private struct Payload: Codable {
-        var paletteID = Palette.amoled.id
+        var paletteID = Palette.panel.id
         /// Отметка, что тема «Обсидиана» уже выставлена один раз. Дальше
         /// выбор пользователя не трогаем.
         var obsidianApplied: Bool?
-        /// Тема «Life night» становится основной: включаем её один раз.
+        /// Прежние версии читают этот флаг при откате приложения.
         var lifeNightApplied: Bool?
         // Необязательное поле: старый файл настроек без языка должен
         // читаться, а не сбрасывать всё остальное к умолчаниям.
@@ -51,16 +51,14 @@ final class AppSettings: ObservableObject {
     }
 
     private var isLoading = true
+    private let settingsURL: URL
 
-    init() {
-        let payload = (try? Data(contentsOf: Paths.settings))
+    init(settingsURL: URL = Paths.settings) {
+        self.settingsURL = settingsURL
+        let payload = (try? Data(contentsOf: settingsURL))
             .flatMap { try? JSONDecoder().decode(Payload.self, from: $0) } ?? Payload()
 
-        // Основная тема — чёрная «Life night»: при первом запуске версии,
-        // где она появилась, переключаемся на неё один раз. Убранные темы
-        // («Рубин», «Ночь») тоже превращаются в неё.
-        let needsLifeNight = payload.lifeNightApplied != true
-        paletteID = needsLifeNight ? Palette.amoled.id : Palette.named(payload.paletteID).id
+        paletteID = Palette.named(payload.paletteID).id
         language = payload.language ?? .system
         socksPort = payload.socksPort
         httpPort = payload.httpPort
@@ -80,7 +78,6 @@ final class AppSettings: ObservableObject {
             routing = payload.routing
         }
         isLoading = false
-        if needsLifeNight { save() }
 
         // Только когда объект собран целиком: до этого обращаться к
         // собственным свойствам нельзя.
@@ -103,6 +100,6 @@ final class AppSettings: ObservableObject {
                               tunnelIPv4DNS: tunnelIPv4DNS,
                               routing: routing)
         guard let data = try? JSONEncoder().encode(payload) else { return }
-        try? Paths.writePrivate(data, to: Paths.settings)
+        try? Paths.writePrivate(data, to: settingsURL)
     }
 }

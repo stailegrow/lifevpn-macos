@@ -17,6 +17,7 @@ struct RoutingTab: View {
         ScrollView {
             VStack(spacing: UI.s(14)) {
                 presetsCard
+                connectionCard
                 if settings.routing.presetID == RoutingPreset.bypassRU.id {
                     isolationCard
                 }
@@ -35,6 +36,24 @@ struct RoutingTab: View {
                 .environmentObject(settings)
                 .environment(\.palette, palette)
         }
+    }
+
+    private var connectionCard: some View {
+        Card(title: L.t("Подключение", "Connection")) {
+            Toggle(L.t("Обход локальной сети", "Bypass the local network"), isOn: $settings.routing.bypassLAN)
+            Toggle(L.t("Туннельный режим", "Tunnel mode"), isOn: $settings.tunMode)
+            if settings.tunMode {
+                Toggle(L.t("Только IPv4 в DNS туннеля", "IPv4-only tunnel DNS"), isOn: $settings.tunnelIPv4DNS)
+            }
+            Text(L.t("Изменения действуют со следующего подключения. Для туннеля нужен пароль администратора.",
+                     "Changes apply on the next connection. The tunnel requires an administrator password."))
+                .font(Typography.body(10))
+                .foregroundStyle(palette.textSecondary.opacity(0.8))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(Typography.body(12))
+        .foregroundStyle(palette.textPrimary)
+        .toggleStyle(HUDToggleStyle())
     }
 
     private var isolationCard: some View {
@@ -57,17 +76,19 @@ struct RoutingTab: View {
                 ForEach(RoutingPreset.all) { preset in
                     let isOn = settings.routing.presetID == preset.id
                     Button {
-                        withAnimation(.easeOut(duration: 0.15)) { settings.applyRoutingPreset(preset) }
+                        settings.applyRoutingPreset(preset)
                     } label: {
                         HStack(alignment: .center, spacing: UI.s(12)) {
-                            ZStack {
-                                Circle()
-                                    .strokeBorder(isOn ? palette.accent : palette.textSecondary.opacity(0.5), lineWidth: 1.5)
-                                if isOn {
-                                    Circle().fill(palette.accentGradient).padding(UI.s(4))
+                            Circle()
+                                .strokeBorder(isOn ? palette.accent : palette.textSecondary.opacity(0.5), lineWidth: UI.s(1.5))
+                                .frame(width: UI.s(20), height: UI.s(20))
+                                .overlay {
+                                    Circle()
+                                        .fill(palette.accent)
+                                        .frame(width: UI.s(10), height: UI.s(10))
+                                        .opacity(isOn ? 1 : 0)
                                 }
-                            }
-                            .frame(width: UI.s(18), height: UI.s(18))
+                                .accessibilityHidden(true)
 
                             VStack(alignment: .leading, spacing: UI.s(2)) {
                                 Text(preset.title)
@@ -76,11 +97,13 @@ struct RoutingTab: View {
                                 Text(preset.subtitle)
                                     .font(Typography.body(10.5))
                                     .foregroundStyle(palette.textSecondary)
+                                    .lineLimit(2, reservesSpace: true)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 0)
                         }
-                        .padding(UI.s(11))
+                        .padding(.horizontal, UI.s(11))
+                        .frame(height: UI.s(60))
                         .background(isOn ? palette.accent.opacity(0.12) : palette.rowFill,
                                     in: RoundedRectangle(cornerRadius: UI.s(14), style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: UI.s(14), style: .continuous)
@@ -88,6 +111,7 @@ struct RoutingTab: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }
         }
@@ -101,7 +125,7 @@ struct RoutingTab: View {
     }
 
     private var domainsCard: some View {
-        Card(title: L.t("Свои домены напрямую", "Own domains direct")) {
+        Card(title: L.t("Свои домены и IP напрямую", "Own domains and IPs direct")) {
             Text(domainsSummary)
                 .font(Typography.code(10))
                 .foregroundStyle(palette.textPrimary.opacity(0.85))
@@ -207,31 +231,6 @@ struct SettingsTab: View {
 
     private var behaviourCard: some View {
         Card(title: L.t("Поведение", "Behaviour")) {
-            Toggle(L.t("Обход локальной сети", "Bypass the local network"), isOn: Binding(
-                get: { settings.routing.bypassLAN },
-                set: { settings.routing.bypassLAN = $0 }
-            ))
-            Text(L.t("Принтеры, NAS, роутер и соседние машины остаются доступны, пока VPN включён.",
-                     "Printers, NAS, the router and neighbouring machines stay reachable while the VPN is on."))
-                .font(Typography.body(10))
-                .foregroundStyle(palette.textSecondary.opacity(0.8))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Toggle(L.t("Туннельный режим", "Tunnel mode"), isOn: $settings.tunMode)
-            Text(L.t("Туннель охватывает приложения, которые игнорируют системный прокси. Исключения маршрутизации идут напрямую. При сбое ядра маршруты сохраняются до отключения туннеля или закрытия Life VPN. Для запуска нужен пароль администратора. Действует со следующего подключения.",
-                     "Tunnel mode covers apps that ignore the system proxy. Routing exceptions go directly. After a core crash, tunnel routes stay in place until you disconnect or quit Life VPN. Starting the tunnel requires an administrator password. Applies from the next connection."))
-                .font(Typography.body(10))
-                .foregroundStyle(palette.textSecondary.opacity(0.8))
-                .fixedSize(horizontal: false, vertical: true)
-
-            if settings.tunMode {
-                Toggle(L.t("Только IPv4 в DNS туннеля", "IPv4-only tunnel DNS"), isOn: $settings.tunnelIPv4DNS)
-                Text(L.t("Для узлов без выхода в IPv6. Применяется при следующем подключении.",
-                         "For nodes without IPv6 connectivity. Applies on the next connection."))
-                    .font(Typography.body(10))
-                    .foregroundStyle(palette.textSecondary.opacity(0.8))
-            }
-
             Toggle(L.t("Живой фон", "Animated background"), isOn: $settings.backgroundAnimation)
             Toggle(L.t("Замерять задержку при запуске", "Measure latency at launch"), isOn: $settings.pingOnLaunch)
             Toggle(L.t("Подключаться при запуске", "Connect at launch"), isOn: $settings.autoConnectOnLaunch)
@@ -251,13 +250,7 @@ struct SettingsTab: View {
     /// нажатием, и тогда весь его трафик идёт через Life VPN.
     private var telegramCard: some View {
         Card(title: "Telegram") {
-            HStack(alignment: .center, spacing: UI.s(12)) {
-                Text(L.t("Telegram для Mac не пользуется системным прокси, поэтому без этой настройки картинки и видео грузятся плохо. Нажмите — Telegram предложит добавить прокси Life VPN (127.0.0.1:\(settings.socksPort)). Когда Life VPN выключен, отключите прокси в Telegram: Настройки → Данные и память → Прокси.",
-                         "Telegram for Mac ignores the system proxy, so without this setting pictures and videos load poorly. Click — Telegram will offer to add the Life VPN proxy (127.0.0.1:\(settings.socksPort)). When Life VPN is off, turn the proxy off in Telegram: Settings → Data and Storage → Proxy."))
-                    .font(Typography.body(10))
-                    .foregroundStyle(palette.textSecondary.opacity(0.8))
-                    .lineSpacing(UI.s(2))
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack {
                 Spacer(minLength: 0)
                 Button(L.t("Подключить", "Connect")) { Self.openTelegramProxy(port: settings.socksPort) }
                     .buttonStyle(OutlineButtonStyle())

@@ -138,9 +138,7 @@ extension Palette {
         blob1: Color(hex: 0xF9DCE9), blob2: Color(hex: 0xF6D9DE), blob3: Color(hex: 0xF7E9C4),
         isDark: false)
 
-    /// «Life night» — основная тема: настоящий чёрный фон с пастельным
-    /// акцентом. Идентификатор остался прежним, «amoled», чтобы сохранённые
-    /// настройки и чёрная кнопка в покое продолжали работать.
+    /// «Life night» сохраняет прежний идентификатор «amoled».
     static let amoled = Palette(
         id: "amoled", nameRU: "Life night", nameEN: "Life night",
         background: Color(hex: 0x000000), card: Color(hex: 0x121214), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.15),
@@ -188,14 +186,11 @@ extension Palette {
         blob1: Color(hex: 0x4A2C08), blob2: Color(hex: 0x5A1230), blob3: Color(hex: 0x10283F),
         isDark: true)
 
-    /// Сначала — основная «Life night» и остальные тёмные; прежние
-    /// пастельные остаются для тех, кто к ним привык.
-    static let all: [Palette] = [.amoled, .panel, .amethyst, .lagoon, .amber,
+    static let all: [Palette] = [.panel, .amoled, .amethyst, .lagoon, .amber,
                                  .sky, .mint, .lavender, .peach, .rose]
 
-    /// Неизвестная или убранная тема («Рубин», «Ночь») — это «Life night».
     static func named(_ id: String) -> Palette {
-        all.first { $0.id == id } ?? .amoled
+        all.first { $0.id == id } ?? .panel
     }
 }
 
@@ -238,7 +233,7 @@ enum Metrics {
 // MARK: - Доступ из иерархии
 
 private struct PaletteKey: EnvironmentKey {
-    static let defaultValue: Palette = .amoled
+    static let defaultValue: Palette = .panel
 }
 
 extension EnvironmentValues {

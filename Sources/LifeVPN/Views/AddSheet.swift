@@ -187,19 +187,27 @@ struct DirectDomainsSheet: View {
     @State private var original = ""
     @State private var isConfirmingClose = false
 
-    private var hasChanges: Bool { normalized(text) != normalized(original) }
+    private var entries: [String] { normalized(text) }
+    private var hasChanges: Bool { entries != normalized(original) }
+    private var invalidEntry: String? { entries.first { DirectException($0) == nil } }
 
     var body: some View {
-        SheetChrome(title: L.t("Свои домены напрямую", "Own domains direct"),
-                    subtitle: L.t("Внутренние адреса: почта, вики, файловый сервер. Они пойдут мимо ", "Internal addresses: mail, wiki, file server. They go around the ")
-                            + L.t("туннеля и будут резолвиться системным DNS — публичные резолверы ", "tunnel and resolve through the system DNS — public resolvers ")
-                            + L.t("о таких именах не знают. По одному в строке.", "do not know such names. One per line."),
+        SheetChrome(title: L.t("Свои домены и IP напрямую", "Own domains and IPs direct"),
+                    subtitle: L.t("По одной записи в строке. Маска домена включает сам домен и его поддомены.",
+                                  "One entry per line. A domain wildcard includes the domain and its subdomains."),
                     width: 470) {
             HUDTextArea(text: $text, height: UI.s(150))
 
-            Text(L.t("Например: mail.example.com", "For example: mail.example.com"))
+            Text("mail.example.ru · *.example.ru · 192.0.2.0/24 · 2001:db8::/32")
                 .font(Typography.code(10))
-                .foregroundStyle(palette.textSecondary.opacity(0.7))
+                .foregroundStyle(palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let invalidEntry {
+                Text(L.t("Проверьте запись «\(invalidEntry)».", "Check the entry “\(invalidEntry)”."))
+                    .font(Typography.body(11))
+                    .foregroundStyle(palette.warn)
+                    .lineLimit(2)
+            }
         } footer: {
             if hasChanges {
                 Text(L.t("Есть несохранённые изменения", "There are unsaved changes"))
@@ -216,7 +224,7 @@ struct DirectDomainsSheet: View {
             Button(L.t("Сохранить", "Save")) { save() }
                 .buttonStyle(AccentButtonStyle())
                 .keyboardShortcut(.defaultAction)
-                .disabled(!hasChanges)
+                .disabled(!hasChanges || invalidEntry != nil)
         }
         .onAppear {
             text = settings.routing.directDomains.joined(separator: "\n")
@@ -224,15 +232,17 @@ struct DirectDomainsSheet: View {
         }
         .confirmationDialog(L.t("Изменения не сохранены", "Changes are not saved"), isPresented: $isConfirmingClose) {
             Button(L.t("Сохранить и закрыть", "Save and close")) { save() }
+                .disabled(invalidEntry != nil)
             Button(L.t("Закрыть без сохранения", "Close without saving"), role: .destructive) { dismiss() }
             Button(L.t("Отмена", "Cancel"), role: .cancel) {}
         } message: {
-            Text(L.t("Список доменов изменён. Закрыть без сохранения?", "The domain list has changed. Close without saving?"))
+            Text(L.t("Список исключений изменён. Закрыть без сохранения?", "The exception list has changed. Close without saving?"))
         }
     }
 
     private func save() {
-        settings.routing.directDomains = normalized(text)
+        guard invalidEntry == nil else { return }
+        settings.routing.directDomains = entries
         dismiss()
     }
 
