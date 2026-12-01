@@ -1,6 +1,19 @@
 import Darwin
 import Foundation
 
+func spawn(_ xray: String, configFile: String, tunnel: Int32? = nil) throws -> pid_t {
+    let command = [xray, "run", "-c", configFile]
+    var args: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
+    defer { args.forEach { free($0) } }
+    let env = tunnel.map { ["XRAY_TUN_FD=\($0)"] } ?? []
+    var environment: [UnsafeMutablePointer<CChar>?] = env.map { strdup($0) } + [nil]
+    defer { environment.forEach { free($0) } }
+    var worker: pid_t = 0
+    let launched = posix_spawn(&worker, xray, nil, nil, &args, &environment)
+    guard launched == 0 else { throw HelperState.Failure(message: "Xray launch failed: \(launched)") }
+    return worker
+}
+
 func diagnostic() throws {
     let xray = CommandLine.arguments[1]
     let directory = URL(fileURLWithPath: CommandLine.arguments[2])
@@ -9,6 +22,20 @@ func diagnostic() throws {
     let configFile: String = configPath.path
     let logFile: String = logPath.path
     alarm(55)
+    let baseline = try HelperState.run("/sbin/route", ["-n", "get", "-inet", "1.1.1.1"])
+    guard let physical = TunShared.routeInterface(in: baseline) else {
+        throw HelperState.Failure(message: "Missing physical interface")
+    }
+    let identity = UUID().uuidString.lowercased()
+    let xhttp: [String: Any] = ["network": "xhttp", "xhttpSettings": ["path": "/test", "mode": "packet-up"]]
+    let serverConfig: [String: Any] = [
+        "inbounds": [["listen": "127.0.0.1", "port": 18090, "protocol": "vless", "settings": ["clients": [["id": identity]], "decryption": "none"], "streamSettings": xhttp]],
+        "outbounds": [["protocol": "freedom", "streamSettings": ["sockopt": ["interface": physical, "domainStrategy": "UseIPv4"]]]]
+    ]
+    let serverPath = directory.appendingPathComponent("xhttp-server.json")
+    try JSONSerialization.data(withJSONObject: serverConfig).write(to: serverPath)
+    let server = try spawn(xray, configFile: serverPath.path)
+    defer { kill(server, SIGKILL); waitpid(server, nil, 0) }
     let helper = HelperState(owner: getuid())
     let (fd, name, _, _) = try helper.open()
     var worker: pid_t = 0
@@ -27,18 +54,12 @@ func diagnostic() throws {
              "sniffing": ["enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true]]
         ],
         "dns": ["servers": ["1.1.1.1", "8.8.8.8"]],
-        "outbounds": [["tag": "direct", "protocol": "freedom"], ["tag": "dns-out", "protocol": "dns", "settings": ["nonIPQuery": "reject"]]],
+        "outbounds": [["tag": "vpn", "protocol": "vless", "streamSettings": xhttp,
+                        "settings": ["vnext": [["address": "127.0.0.1", "port": 18090, "users": [["id": identity, "encryption": "none"]]]]]], ["tag": "dns-out", "protocol": "dns", "settings": ["nonIPQuery": "reject"]]],
         "routing": ["rules": [["type": "field", "inboundTag": ["tun"], "port": "53", "outboundTag": "dns-out"]]]
     ]
     try JSONSerialization.data(withJSONObject: json).write(to: configPath)
-    let command = [xray, "run", "-c", configFile]
-    var args: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
-    defer { args.forEach { free($0) } }
-    let env = ["XRAY_TUN_FD=\(fd)"]
-    var environment: [UnsafeMutablePointer<CChar>?] = env.map { strdup($0) } + [nil]
-    defer { environment.forEach { free($0) } }
-    let launched = posix_spawn(&worker, xray, nil, nil, &args, &environment)
-    guard launched == 0 else { throw HelperState.Failure(message: "Xray launch failed: \(launched)") }
+    worker = try spawn(xray, configFile: configFile, tunnel: fd)
     usleep(650_000)
     let endpoints = ["https://example.com/", "https://api.ipify.org/", "https://gemini.google.com/app", "https://chatgpt.com/"]
     var allOK = true
