@@ -22,7 +22,7 @@ struct MenuBarContent: View {
 
         Divider()
 
-        if connection.state.isConnected {
+        if connection.state.isConnected || connection.hasInterruptedTunnel {
             Button(L.t("Отключиться", "Disconnect")) {
                 Task { await connection.disconnect() }
             }
@@ -32,7 +32,7 @@ struct MenuBarContent: View {
             }
         }
 
-        if !store.servers.isEmpty {
+        if !store.servers.isEmpty && !connection.hasInterruptedTunnel {
             Menu(L.t("Серверы", "Servers")) {
                 ForEach(store.servers) { server in
                     Button(server.displayName) {

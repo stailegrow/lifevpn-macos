@@ -1,10 +1,7 @@
 import Foundation
+import Network
 
-/// Проверка внешнего IP через локальный HTTP-прокси ядра.
-///
-/// Ходим именно через прокси, а не через системные настройки: так проверка
-/// отвечает на вопрос «работает ли туннель», не завися от того, применились
-/// системные настройки или нет.
+/// Проверки внешнего IP и доступности DNS через интерфейс туннеля.
 enum IPChecker {
 
     private static let endpoints = [
@@ -33,6 +30,28 @@ enum IPChecker {
             if isPlausibleIP(value) { return value }
         }
         return nil
+    }
+
+    /// UDP-запрос от адреса utun к DNS внутри туннеля. HTTP-прокси в нём не участвует.
+    static func tunnelDNSResponds() async -> Bool {
+        await Task.detached {
+            let query = Process()
+            query.executableURL = URL(fileURLWithPath: "/usr/bin/dig")
+            query.arguments = ["-4", "-b", TunShared.localIPv4, "@" + TunShared.dnsServer,
+                               "+time=2", "+tries=1", "+short", "api.ipify.org.", "A"]
+            let output = Pipe()
+            query.standardOutput = output
+            query.standardError = FileHandle.nullDevice
+            do {
+                try query.run()
+            } catch {
+                return false
+            }
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            query.waitUntilExit()
+            return query.terminationStatus == 0 && String(decoding: data, as: UTF8.self)
+                .split(whereSeparator: \.isNewline).contains { IPv4Address(String($0)) != nil }
+        }.value
     }
 
     /// Внешний IP без прокси — чтобы было с чем сравнить.

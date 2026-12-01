@@ -45,8 +45,13 @@ final class ConnectionManager: ObservableObject {
 
     private let core = XrayProcess()
     private var proxyApplied = false
-    /// Подключение идёт через туннель: при отключении службе нужно вернуть DNS.
-    private var tunActive = false
+    /// Сохраняет utun и маршруты, если Xray завершится неожиданно.
+    private var activeTunnel: TunClient.Tunnel?
+    var usesTunnel: Bool { state.isConnected && activeTunnel != nil }
+    var hasInterruptedTunnel: Bool {
+        if case .failed = state { return activeTunnel != nil }
+        return false
+    }
     /// Текущая команда подключения/отключения и её поколение (см. enqueue).
     private var operation: Task<Void, Never>?
     private var generation = 0
@@ -107,6 +112,8 @@ final class ConnectionManager: ObservableObject {
     }
 
     private func performConnect(to server: ProxyConfig, generation: Int) async {
+        // При обрыве пользователь сам решает, когда убрать маршруты туннеля.
+        guard !hasInterruptedTunnel else { return }
         if DemoMode.isOn {
             state = .connecting
             try? await Task.sleep(for: .seconds(1.2))
@@ -156,9 +163,9 @@ final class ConnectionManager: ObservableObject {
                 let hosts = await Self.resolve(server.address)
                 guard !isStale(generation) else { return }
                 let opened = try await TunClient.shared.open()
-                tunActive = true
+                activeTunnel = opened
                 tunnel = opened
-                if isStale(generation) { Darwin.close(opened.fd); await tearDown(); return }
+                if isStale(generation) { await tearDown(); return }
                 tunOptions = .init(name: opened.name, systemDNS: opened.systemDNS,
                                    serverHosts: hosts.isEmpty ? [:] : [server.address: hosts])
             }
@@ -180,7 +187,6 @@ final class ConnectionManager: ObservableObject {
             RoutingLog.shared.reset()
 
             if let tunnel {
-                defer { Darwin.close(tunnel.fd) }   // дескриптор теперь у ядра
                 try core.start(configPath: Paths.generatedConfig, logPath: Paths.coreLog, tunFD: tunnel.fd)
                 PingTester.boundInterface = tunnel.physical
             } else {
@@ -203,7 +209,13 @@ final class ConnectionManager: ObservableObject {
                 throw Failure.noTunnel(log: log)
             }
 
-            // В туннеле системный прокси не нужен: весь трафик и так в utun.
+            if tunnel != nil {
+                let tunnelResponds = await IPChecker.tunnelDNSResponds()
+                if isStale(generation) { await tearDown(); return }
+                guard tunnelResponds else { throw Failure.tunnelDNSUnavailable }
+            }
+
+            // В режиме туннеля системный прокси не нужен.
             if tunnel == nil {
                 // Часть настроек может примениться ещё до того, как enable()
                 // вернёт ошибку, поэтому считаем прокси тронутым заранее. Если
@@ -250,7 +262,7 @@ final class ConnectionManager: ObservableObject {
     }
 
     func toggle(_ server: ProxyConfig) async {
-        if state.isConnected, activeServer?.id == server.id {
+        if hasInterruptedTunnel || (state.isConnected && activeServer?.id == server.id) {
             await disconnect()
         } else {
             await connect(to: server)
@@ -266,11 +278,11 @@ final class ConnectionManager: ObservableObject {
         operation?.cancel()
         // Ядро останавливается в любом случае; неудачное восстановление
         // успешным не объявляется, а журнал остаётся для следующего запуска.
-        defer { core.stop() }
         _ = restoreSystemProxy()
+        core.stop()
+        activeTunnel = nil
         // Служба вернёт DNS и выйдет; маршруты уйдут вместе с utun.
         TunClient.shared.quitSynchronously()
-        tunActive = false
     }
 
     // MARK: - Скорость
@@ -356,8 +368,8 @@ final class ConnectionManager: ObservableObject {
     /// Ядро остановлено — utun с маршрутами исчез; служба возвращает DNS.
     private func closeTunnel() async {
         PingTester.boundInterface = nil
-        guard tunActive else { return }
-        tunActive = false
+        guard activeTunnel != nil else { return }
+        activeTunnel = nil
         await TunClient.shared.close()
     }
 
@@ -394,22 +406,29 @@ final class ConnectionManager: ObservableObject {
         generation += 1
         operation?.cancel()
         let restoreError = restoreSystemProxy()
-        // Ядро упало — utun уже нет; DNS системе возвращаем сразу.
-        Task { await closeTunnel() }
+        let keepTunnel = usesTunnel
+        if !keepTunnel { Task { await closeTunnel() } }
         let log = XrayProcess.readLog(at: Paths.coreLog, lines: 8)
         externalIP = nil
         connectedSince = nil
         let base = log.isEmpty
             ? L.t("Ядро неожиданно завершилось (код \(code)).", "The core exited unexpectedly (code \(code)).")
             : L.t("Ядро неожиданно завершилось (код \(code)):\n\(log)", "The core exited unexpectedly (code \(code)):\n\(log)")
-        state = .failed(base + (restoreError.map { "\n" + $0 } ?? ""))
+        let tunnelNotice = keepTunnel
+            ? L.t("\nМаршруты туннеля сохранены. Отключите туннель, чтобы вернуть обычную сеть.",
+                  "\nTunnel routes remain in place. Disconnect the tunnel to restore normal networking.")
+            : ""
+        state = .failed(base + tunnelNotice + (restoreError.map { "\n" + $0 } ?? ""))
     }
 
     enum Failure: LocalizedError {
         case noTunnel(log: String)
+        case tunnelDNSUnavailable
 
         var errorDescription: String? {
             switch self {
+            case .tunnelDNSUnavailable:
+                return L.t("DNS через интерфейс туннеля не отвечает.", "DNS through the tunnel interface did not respond.")
             case .noTunnel(let log):
                 let tail = log.split(whereSeparator: \.isNewline).suffix(6).joined(separator: "\n")
                 let base = L.t("Ядро запустилось, но трафик через него не идёт — внешний IP получить не удалось.", "The core started, but no traffic goes through it — the external IP could not be obtained.")

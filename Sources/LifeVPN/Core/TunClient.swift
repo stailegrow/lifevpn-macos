@@ -12,11 +12,21 @@ import Foundation
 final class TunClient {
     static let shared = TunClient()
 
-    struct Tunnel {
+    /// Владеет экземпляром дескриптора приложения независимо от Xray.
+    final class Tunnel {
         let fd: Int32
         let name: String
         let systemDNS: [String]
         let physical: String?
+
+        init(fd: Int32, name: String, systemDNS: [String], physical: String?) {
+            self.fd = fd
+            self.name = name
+            self.systemDNS = systemDNS
+            self.physical = physical
+        }
+
+        deinit { Darwin.close(fd) }
     }
 
     enum Failure: LocalizedError {

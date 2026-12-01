@@ -164,10 +164,13 @@ struct HeroConnectCard: View {
             // на нет. Отрицательные поля возвращают раскладке размер пятна,
             // а прозрачный край свечения ложится на поля карточки.
             BlobConnectButton(state: connection.state,
-                              isEnabled: store.selected != nil && !connection.state.isBusy,
+                              isEnabled: (store.selected != nil || connection.hasInterruptedTunnel) && !connection.state.isBusy,
                               size: UI.s(196)) {
-                guard let server = store.selected else { return }
-                Task { await connection.toggle(server) }
+                if connection.hasInterruptedTunnel {
+                    Task { await connection.disconnect() }
+                } else if let server = store.selected {
+                    Task { await connection.toggle(server) }
+                }
             }
             .padding(.vertical, -UI.s(12))
             .padding(.leading, -UI.s(16))
@@ -222,6 +225,7 @@ struct HeroConnectCard: View {
     }
 
     private var caption: String {
+        if connection.hasInterruptedTunnel { return L.t("Отключить и вернуть обычную сеть", "Disconnect to restore network access") }
         if connection.state.isBusy { return L.t("устанавливаем защищённый канал", "establishing a secure channel") }
         guard let server = store.selected else { return L.t("выберите узел", "pick a node") }
         var parts = [ServerRow.title(of: server.displayName), server.kind.rawValue.uppercased()]

@@ -217,9 +217,9 @@ struct SettingsTab: View {
                 .foregroundStyle(palette.textSecondary.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Toggle(L.t("Весь трафик через VPN (режим туннеля)", "All traffic through the VPN (tunnel mode)"), isOn: $settings.tunMode)
-            Text(L.t("Как на телефоне: в VPN идут все программы, даже те, что не смотрят на системный прокси (Telegram, игры). macOS спросит пароль администратора один раз за запуск Life VPN. Действует со следующего подключения.",
-                     "Like on the phone: every app goes through the VPN, even those that ignore the system proxy (Telegram, games). macOS asks for the administrator password once per Life VPN launch. Applies from the next connection."))
+            Toggle(L.t("Туннельный режим", "Tunnel mode"), isOn: $settings.tunMode)
+            Text(L.t("Туннель охватывает приложения, которые игнорируют системный прокси. Исключения маршрутизации идут напрямую. При сбое ядра маршруты сохраняются до отключения туннеля или закрытия Life VPN. Для запуска нужен пароль администратора. Действует со следующего подключения.",
+                     "Tunnel mode covers apps that ignore the system proxy. Routing exceptions go directly. After a core crash, tunnel routes stay in place until you disconnect or quit Life VPN. Starting the tunnel requires an administrator password. Applies from the next connection."))
                 .font(Typography.body(10))
                 .foregroundStyle(palette.textSecondary.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)

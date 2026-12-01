@@ -152,14 +152,23 @@ private final class HelperState: @unchecked Sendable {
         do {
             try Self.run("/sbin/ifconfig", [name, "inet", TunShared.localIPv4, TunShared.peerIPv4,
                                             "netmask", "255.255.255.255", "mtu", String(TunShared.mtu), "up"])
-            // IPv6 — по возможности: без него трафик IPv6 шёл бы мимо туннеля.
-            _ = try? Self.run("/sbin/ifconfig", [name, "inet6", TunShared.localIPv6, TunShared.peerIPv6,
-                                                 "prefixlen", "128"])
+            // Без маршрутов IPv6 часть трафика может уйти через физическую сеть.
+            try Self.run("/sbin/ifconfig", [name, "inet6", TunShared.localIPv6, TunShared.peerIPv6,
+                                           "prefixlen", "128"])
             for net in ["0.0.0.0/1", "128.0.0.0/1"] {
                 try Self.run("/sbin/route", ["-n", "add", "-net", net, "-interface", name])
             }
             for net in ["::/1", "8000::/1"] {
-                _ = try? Self.run("/sbin/route", ["-n", "add", "-inet6", net, "-interface", name])
+                try Self.run("/sbin/route", ["-n", "add", "-inet6", net, "-interface", name])
+            }
+            for (family, address) in [("-inet", "1.1.1.1"), ("-inet", "208.67.222.222"),
+                                      ("-inet6", "2606:4700:4700::1111"), ("-inet6", "9000::1"),
+                                      ("-inet", TunShared.dnsServer)] {
+                let result = try Self.run("/sbin/route", ["-n", "get", family, address])
+                guard TunShared.routeInterface(in: result) == name else {
+                    throw Failure(message: L.t("Маршрут к \(address) проходит вне туннеля.",
+                                               "The route to \(address) goes outside the tunnel."))
+                }
             }
             try applyKeys(interface: name)
         } catch {

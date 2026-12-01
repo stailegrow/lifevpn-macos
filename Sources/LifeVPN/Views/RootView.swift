@@ -320,10 +320,12 @@ private struct PageHeader: View {
 
     private var statusText: String {
         switch connection.state {
-        case .connected:    return L.t("Защищено", "Protected")
+        case .connected:
+            return connection.usesTunnel ? L.t("Туннель активен", "Tunnel active") : L.t("Прокси активен", "Proxy active")
         case .connecting:   return L.t("Подключение…", "Connecting…")
-        case .failed:       return L.t("Сбой", "Fault")
-        case .disconnected: return L.t("Не защищено", "Not protected")
+        case .failed:
+            return connection.hasInterruptedTunnel ? L.t("Туннель прерван", "Tunnel interrupted") : L.t("Сбой", "Fault")
+        case .disconnected: return L.t("Отключено", "Disconnected")
         }
     }
 

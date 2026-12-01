@@ -44,6 +44,10 @@ jobs:
           sudo xcode-select -s "$XCODE"
           swift --version
 
+      - name: Проверка маршрутов и восстановления utun
+        if: steps.check.outputs.exists == 'false'
+        run: bash Scripts/check-tunnel.sh
+
       - name: Сборка
         if: steps.check.outputs.exists == 'false'
         env:

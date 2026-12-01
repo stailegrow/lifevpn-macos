@@ -23,6 +23,16 @@ enum TunShared {
     /// уходят в utun и там их отвечает ядро (outbound `dns`).
     static let dnsServer = peerIPv4
     static let mtu = 1500
+
+    static func routeInterface(in output: String) -> String? {
+        for line in output.split(whereSeparator: \.isNewline) {
+            let fields = line.split(separator: ":", maxSplits: 1)
+            if fields.count == 2, fields[0].trimmingCharacters(in: .whitespaces) == "interface" {
+                return fields[1].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return nil
+    }
     /// Ключ временной «службы» в SCDynamicStore.
     static let serviceID = "LifeVPN-TUN"
 

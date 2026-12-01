@@ -521,6 +521,34 @@ enum SelfCheck {
     // MARK: - Безопасность (3.1.5)
 
     private static func checkSecurityHardening() {
+        check("Интерфейс остаётся открыт, пока его держит клиент") {
+            var descriptors: [Int32] = [-1, -1]
+            let pipeResult = descriptors.withUnsafeMutableBufferPointer { Darwin.pipe($0.baseAddress!) }
+            guard pipeResult == 0 else { throw Failure(message: "pipe не открыт") }
+            let descriptor = descriptors[0]
+            defer { Darwin.close(descriptors[1]) }
+            var retained: TunClient.Tunnel? = TunClient.Tunnel(fd: descriptor, name: "utun7", systemDNS: [], physical: nil)
+            do {
+                let worker = Darwin.dup(descriptor)
+                guard worker >= 0 else { throw Failure(message: "dup не сработал") }
+                Darwin.close(worker)
+            }
+            try equal(retained?.fd, descriptor, "дескриптор клиента")
+            try expect(fcntl(descriptor, F_GETFD) != -1, "после закрытия копии ядра интерфейс ещё открыт")
+            retained = nil
+            let result = fcntl(descriptor, F_GETFD)
+            if result != -1 { Darwin.close(descriptor) }
+            try expect(result == -1, "после снятия туннеля дескриптор всё ещё открыт")
+        }
+
+        check("Интерфейс маршрута macOS извлекается по точному полю") {
+            let tunnelRoute = "   route to: 1.1.1.1\n  interface: utun7\n      flags: <UP,DONE>"
+            let physicalRoute = "   route to: 1.1.1.1\n  interface: en0\n      flags: <UP,DONE>"
+            try equal(TunShared.routeInterface(in: tunnelRoute), "utun7", "туннель")
+            try equal(TunShared.routeInterface(in: physicalRoute), "en0", "физический интерфейс")
+            try equal(TunShared.routeInterface(in: "if scope: utun7"), nil, "поле interface отсутствует")
+        }
+
         let sample = Sample.realityTCP
 
         check("подписка: ровно 10 000 ссылок принимается") {
