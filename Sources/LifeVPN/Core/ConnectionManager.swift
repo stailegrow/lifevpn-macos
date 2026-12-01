@@ -167,7 +167,8 @@ final class ConnectionManager: ObservableObject {
                 tunnel = opened
                 if isStale(generation) { await tearDown(); return }
                 tunOptions = .init(name: opened.name, systemDNS: opened.systemDNS,
-                                   serverHosts: hosts.isEmpty ? [:] : [server.address: hosts])
+                                   serverHosts: hosts.isEmpty ? [:] : [server.address: hosts],
+                                   ipv4DNS: AppSettings.shared.tunnelIPv4DNS)
             }
 
             let options = XrayConfigBuilder.Options(

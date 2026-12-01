@@ -63,6 +63,10 @@ jobs:
             exit 1
           fi
 
+      - name: Самопроверка собранного приложения
+        if: steps.check.outputs.exists == 'false'
+        run: LifeVPN.app/Contents/MacOS/LifeVPN --self-check
+
       - name: Публикация
         if: steps.check.outputs.exists == 'false'
         env:

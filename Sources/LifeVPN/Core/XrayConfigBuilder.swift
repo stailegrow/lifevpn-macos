@@ -37,6 +37,7 @@ enum XrayConfigBuilder {
             /// ядро спрашивало бы адрес своего же сервера у себя же через
             /// туннель, которому этот сервер и нужен.
             var serverHosts: [String: [String]] = [:]
+            var ipv4DNS = true
         }
 
         init(socksPort: Int = 10808, httpPort: Int = 10809,
@@ -342,6 +343,7 @@ enum XrayConfigBuilder {
         guard !servers.isEmpty else { return nil }
 
         var dns: [String: Any] = ["servers": servers]
+        if tun?.ipv4DNS == true { dns["queryStrategy"] = "UseIPv4" }
         var hosts: [String: Any] = config.dnsHosts
         for (host, addresses) in tun?.serverHosts ?? [:] where !addresses.isEmpty {
             hosts[host] = addresses

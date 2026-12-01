@@ -668,6 +668,17 @@ enum SelfCheck {
             try expect(entry.enabled && entry.authenticated == true, "authenticated")
         }
 
+        check("DNS туннеля ограничивается IPv4 только при включённой настройке") {
+            var routing = RoutingPreset.global.make()
+            routing.remoteDNS = "https://1.1.1.1/dns-query"
+            var tunnel = XrayConfigBuilder.Options.Tun(name: "utun9")
+            try equal(XrayConfigBuilder.dns(routing, tun: tunnel)?["queryStrategy"] as? String,
+                      "UseIPv4", "DNS по умолчанию для IPv4-узлов")
+            tunnel.ipv4DNS = false
+            try equal(XrayConfigBuilder.dns(routing, tun: tunnel)?["queryStrategy"] as? String, nil, "IPv6 разрешён")
+            try equal(XrayConfigBuilder.dns(routing)?["queryStrategy"] as? String, nil, "режим прокси")
+        }
+
         check("режим туннеля: вход tun, DNS из туннеля отвечает ядро, адрес сервера заранее") {
             let config = try LinkParser.parse(Sample.realityTCP)
             var routing = RoutingPreset.global.make()

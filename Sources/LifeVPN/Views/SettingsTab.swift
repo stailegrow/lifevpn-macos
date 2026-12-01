@@ -224,6 +224,14 @@ struct SettingsTab: View {
                 .foregroundStyle(palette.textSecondary.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
 
+            if settings.tunMode {
+                Toggle(L.t("Только IPv4 в DNS туннеля", "IPv4-only tunnel DNS"), isOn: $settings.tunnelIPv4DNS)
+                Text(L.t("Для узлов без выхода в IPv6. Применяется при следующем подключении.",
+                         "For nodes without IPv6 connectivity. Applies on the next connection."))
+                    .font(Typography.body(10))
+                    .foregroundStyle(palette.textSecondary.opacity(0.8))
+            }
+
             Toggle(L.t("Живой фон", "Animated background"), isOn: $settings.backgroundAnimation)
             Toggle(L.t("Замерять задержку при запуске", "Measure latency at launch"), isOn: $settings.pingOnLaunch)
             Toggle(L.t("Подключаться при запуске", "Connect at launch"), isOn: $settings.autoConnectOnLaunch)
