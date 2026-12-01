@@ -6,6 +6,8 @@ func diagnostic() throws {
     let directory = URL(fileURLWithPath: CommandLine.arguments[2])
     let configPath = directory.appendingPathComponent("tunnel-test.json")
     let logPath = directory.appendingPathComponent("tunnel-test.log")
+    let configFile: String = configPath.path
+    let logFile: String = logPath.path
     alarm(55)
     let helper = HelperState(owner: getuid())
     let (fd, name, _, _) = try helper.open()
@@ -18,7 +20,7 @@ func diagnostic() throws {
         if let log = try? String(contentsOf: logPath, encoding: .utf8) { print(log.suffix(9000)) }
     }
     let json: [String: Any] = [
-        "log": ["loglevel": "info", "access": logPath.path, "error": logPath.path],
+        "log": ["loglevel": "info", "access": logFile, "error": logFile],
         "inbounds": [
             ["tag": "http", "protocol": "http", "listen": "127.0.0.1", "port": 18089],
             ["tag": "tun", "protocol": "tun", "settings": ["name": name, "MTU": TunShared.mtu, "autoOutboundsInterface": "auto"],
@@ -29,7 +31,8 @@ func diagnostic() throws {
         "routing": ["rules": [["type": "field", "inboundTag": ["tun"], "port": "53", "outboundTag": "dns-out"]]]
     ]
     try JSONSerialization.data(withJSONObject: json).write(to: configPath)
-    var args: [UnsafeMutablePointer<CChar>?] = [xray, "run", "-c", configPath.path].map { strdup($0) } + [nil]
+    let command = [xray, "run", "-c", configFile]
+    var args: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
     defer { args.forEach { free($0) } }
     let env = ["XRAY_TUN_FD=\(fd)"]
     var environment: [UnsafeMutablePointer<CChar>?] = env.map { strdup($0) } + [nil]
