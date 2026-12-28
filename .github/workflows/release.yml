@@ -67,7 +67,7 @@ jobs:
         if: steps.check.outputs.exists == 'false'
         run: LifeVPN.app/Contents/MacOS/LifeVPN --self-check
 
-      - name: Публикация
+      - name: Подготовка релиза
         if: steps.check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,6 +77,12 @@ jobs:
           # Контрольная сумма архива: приложение сверяет её перед установкой.
           shasum -a 256 "dist/LifeVPN-$V.zip" | awk '{print $1}' > "dist/LifeVPN-$V.zip.sha256"
           ASSETS=("dist/LifeVPN-$V.zip" "dist/LifeVPN-$V.zip.sha256")
+          # For the coordinated 3.3.0 rollout the release MUST be signed;
+          # never expose an unusable update, even as a draft.
+          if [ "$V" = "3.3.0" ] && [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error title=Нет подписи::Для 3.3.0 необходим существующий UPDATE_SIGNING_KEY."
+            exit 1
+          fi
           # Подпись издателя: без неё приложение не ставит обновление само,
           # а открывает страницу релиза. Ключ — секрет UPDATE_SIGNING_KEY.
           if [ -n "$UPDATE_SIGNING_KEY" ]; then
@@ -85,6 +91,18 @@ jobs:
           else
             echo "::warning title=Нет подписи::Секрет UPDATE_SIGNING_KEY не задан — релиз без .sig, автообновление 3.1.5+ на него не встанет."
           fi
-          gh release create "v$V" "${ASSETS[@]}" \
-            --title "Life VPN $V" \
-            --notes-file Scripts/release-notes.md
+          if [ "$V" = "3.3.0" ]; then
+            # Verify against the same pinned public key as the installed app.
+            # Do not log, export or create any private signing identity.
+            PUBLIC_KEY="$(sed -n 's/.*static let publicKeyBase64 = "\([^"]*\)".*/\1/p' Sources/LifeVPN/Core/Updater.swift)"
+            test -n "$PUBLIC_KEY"
+            swift Scripts/verify-update.swift lifevpn-macos "$V" "$(cat "dist/LifeVPN-$V.zip.sha256")" "dist/LifeVPN-$V.zip.sig" "$PUBLIC_KEY"
+            gh release create "v$V" "${ASSETS[@]}" \
+              --draft --target "$GITHUB_SHA" \
+              --title "Life VPN $V" \
+              --notes-file Scripts/release-notes.md
+          else
+            gh release create "v$V" "${ASSETS[@]}" \
+              --title "Life VPN $V" \
+              --notes-file Scripts/release-notes.md
+          fi
