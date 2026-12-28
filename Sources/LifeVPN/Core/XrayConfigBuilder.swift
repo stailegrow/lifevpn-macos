@@ -356,25 +356,22 @@ enum XrayConfigBuilder {
     // MARK: - Исходящее соединение
 
     static func outbound(for config: ProxyConfig) -> [String: Any] {
-        var user: [String: Any] = [
+        // Xray 26.12.22 removed the legacy settings.vnext/users format.
+        var settings: [String: Any] = [
+            "address": config.address,
+            "port": config.port,
             "id": config.userID,
             "encryption": config.encryption
         ]
         // Vision работает только поверх TCP; на XHTTP его быть не должно.
         if let flow = config.flow, !flow.isEmpty, config.transport == .tcp {
-            user["flow"] = flow
+            settings["flow"] = flow
         }
-
-        let vnext: [String: Any] = [
-            "address": config.address,
-            "port": config.port,
-            "users": [user]
-        ]
 
         return [
             "tag": "proxy",
             "protocol": config.kind.rawValue,
-            "settings": ["vnext": [vnext]],
+            "settings": settings,
             "streamSettings": streamSettings(for: config)
         ]
     }

@@ -101,7 +101,9 @@ enum SystemProxy {
                 throw Failure(message: L.t("У службы «\(service)» включён прокси с паролем. Вернуть его без пароля нельзя, поэтому системный прокси не меняется.",
                                            "Service “\(service)” uses a password-protected proxy. It cannot be restored without the password, so the system proxy is left unchanged."))
             }
-            state.services[service] = snapshot
+            // The core has already bound these ports; an enabled proxy pointing
+            // to exactly our own listener is from a stale Life VPN session.
+            state.services[service] = baseline(snapshot, socksPort: socksPort, httpPort: httpPort)
         }
         // Снимок пишется ДО любых изменений. Не записался — ничего не меняем.
         try persist(state)
@@ -125,6 +127,21 @@ enum SystemProxy {
             }
             throw error
         }
+    }
+
+    static func baseline(_ snapshot: ServiceSnapshot, socksPort: Int, httpPort: Int) -> ServiceSnapshot {
+        func previous(_ proxy: ProxyEntry, port: Int) -> ProxyEntry {
+            guard proxy.server == "127.0.0.1", Int(proxy.port) == port,
+                  proxy.authenticated != true else { return proxy }
+            var proxy = proxy
+            proxy.enabled = false
+            return proxy
+        }
+        var result = snapshot
+        result.socks = previous(snapshot.socks, port: socksPort)
+        result.web = previous(snapshot.web, port: httpPort)
+        result.secureWeb = previous(snapshot.secureWeb, port: httpPort)
+        return result
     }
 
     /// Возвращает настройки прокси к тем, что были до подключения. Журнал

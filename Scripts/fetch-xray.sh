@@ -36,8 +36,13 @@ fetch_arch() {
   echo "Скачиваю ${asset}..." >&2
   # Повторы: GitHub временами отдаёт 503/504 на загрузке ассетов.
   curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 \
-    "https://github.com/${REPO}/releases/download/${TAG}/${asset}" -o "$TMP/${asset}" >&2
-  unzip -o -q "$TMP/${asset}" -d "$TMP/${out}" >&2
+    "https://github.com/${REPO}/releases/download/${TAG}/${asset}" -o "$TMP/${asset}" >&2 || return 1
+  # Archive checksums are taken from the official GitHub release metadata.
+  local expected
+  expected="$(awk -v tag="$TAG" -v asset="$asset" '$1 == tag && $2 == asset {print $3}' "$ROOT/XRAY_SHA256")"
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "No pinned SHA-256 for $TAG/$asset; update XRAY_SHA256." >&2; return 1; }
+  printf '%s  %s\n' "$expected" "$TMP/${asset}" | shasum -a 256 -c - >&2 || return 1
+  unzip -o -q "$TMP/${asset}" -d "$TMP/${out}" >&2 || return 1
   printf '%s' "$TMP/${out}/xray"
 }
 

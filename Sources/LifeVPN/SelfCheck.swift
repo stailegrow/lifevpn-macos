@@ -231,6 +231,37 @@ enum SelfCheck {
             try expect(!rules.isEmpty, "локальные адреса должны идти мимо туннеля")
         }
 
+        // Offline parser regression: the actual bundled core validates the
+        // generated personal routes, including TUN and private metrics.
+        check("Xray принимает реальные конфиги Life VPN") {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("lifevpn-core-check-" + UUID().uuidString)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+            defer { try? fm.removeItem(at: dir) }
+            try XrayBinary.prepare()
+            let binary = try unwrap(XrayBinary.url, "Xray")
+            let cases: [(String, XrayConfigBuilder.Options)] = [
+                (Sample.realityTCP, .init(metrics: true, selfProcess: ["LifeVPN"], isolatedProcesses: ["MAX"])),
+                (Sample.realityXHTTP, .init()),
+                (Sample.realityTCP, .init(tun: .init(name: "utun9", systemDNS: ["192.0.2.53"], serverHosts: ["nl.example.org": ["192.0.2.10"]])))
+            ]
+            for (link, options) in cases {
+                let data = try XrayConfigBuilder.makeJSON(for: LinkParser.parse(link), options: options)
+                let file = dir.appendingPathComponent("config.json")
+                try data.write(to: file)
+                let process = Process()
+                process.executableURL = binary
+                process.arguments = ["run", "-test", "-c", file.path]
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                try process.run()
+                let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                process.waitUntilExit()
+                try expect(process.terminationStatus == 0, output)
+            }
+        }
+
         check("порты из настроек доезжают до входящих") {
             let config = try LinkParser.parse(Sample.realityTCP)
             let tree = XrayConfigBuilder.makeTree(for: config,
@@ -243,8 +274,9 @@ enum SelfCheck {
 
     private static func firstUser(in outbound: [String: Any]) throws -> [String: Any] {
         let settings = try unwrap(outbound["settings"] as? [String: Any], "settings")
-        let vnext = try unwrap((settings["vnext"] as? [[String: Any]])?.first, "vnext")
-        return try unwrap((vnext["users"] as? [[String: Any]])?.first, "users")
+        try expect(settings["vnext"] == nil && settings["users"] == nil, "устаревший формат")
+        try expect(settings["address"] is String && settings["port"] is Int, "адрес и порт в settings")
+        return settings
     }
 
     // MARK: - Подписки
@@ -729,6 +761,19 @@ enum SelfCheck {
                     throw Failure(message: "повреждённый журнал принят: \(broken)")
                 } catch is SystemProxy.Failure {}
             }
+        }
+
+        check("снимок не восстанавливает устаревшие локальные порты Life VPN") {
+            let stale = SystemProxy.ProxyEntry(enabled: true, server: "127.0.0.1", port: "10808", authenticated: false)
+            let other = SystemProxy.ProxyEntry(enabled: true, server: "127.0.0.1", port: "9090", authenticated: false)
+            let external = SystemProxy.ProxyEntry(enabled: true, server: "proxy.example.org", port: "10809", authenticated: true)
+            let snapshot = SystemProxy.ServiceSnapshot(socks: stale, web: other, secureWeb: external, bypass: ["*.local"], serviceID: "123")
+            let baseline = SystemProxy.baseline(snapshot, socksPort: 10808, httpPort: 10809)
+            try expect(!baseline.socks.enabled, "свой устаревший прокси выключен")
+            try equal(baseline.web, other, "другой локальный порт сохранён")
+            try equal(baseline.secureWeb, external, "внешний прокси сохранён")
+            try equal(baseline.bypass, snapshot.bypass, "исключения сохранены")
+            try equal(baseline.serviceID, snapshot.serviceID, "ID сохранён")
         }
 
         check("networksetup: распознаётся прокси с паролем") {
