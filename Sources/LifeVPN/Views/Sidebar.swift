@@ -106,10 +106,12 @@ struct Sidebar: View {
                 .font(.system(size: UI.s(11.5), weight: .semibold))
                 .foregroundStyle(palette.textPrimary.opacity(0.85))
                 .frame(width: UI.s(25), height: UI.s(25))
-                .background(palette.hoverFill, in: Circle())
+                .background {
+                    Circle().fill(palette.hoverFill).buttonRelief(Circle())
+                }
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DimensionalPressStyle())
         .focusEffectDisabled()
         .help(help)
     }
@@ -181,11 +183,14 @@ struct Sidebar: View {
                 .font(.system(size: UI.s(12), weight: .bold))
                 .foregroundStyle(isOn ? palette.onAccent : palette.textPrimary.opacity(0.85))
                 .frame(width: UI.s(26), height: UI.s(26))
-                .background(isOn ? AnyShapeStyle(palette.accentGradient) : AnyShapeStyle(palette.hoverFill), in: Circle())
+                .background {
+                    Circle().fill(isOn ? AnyShapeStyle(palette.accentGradient) : AnyShapeStyle(palette.hoverFill))
+                        .buttonRelief(Circle(), colored: isOn)
+                }
                 .shadow(color: palette.accent.opacity(isOn ? 0.45 : 0), radius: 8, y: 3)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DimensionalPressStyle())
         .focusEffectDisabled()
         .disabled(server == nil || connection.state.isBusy)
         .help(isOn ? L.t("Отключить", "Disconnect") : L.t("Подключить", "Connect"))
@@ -374,6 +379,7 @@ private struct SidebarRow: View {
                 if isActive {
                     RoundedRectangle(cornerRadius: UI.s(12), style: .continuous)
                         .fill(palette.accentGradient)
+                        .buttonRelief(RoundedRectangle(cornerRadius: UI.s(12), style: .continuous), colored: true)
                         .shadow(color: palette.accent.opacity(0.42), radius: 12, y: 5)
                         .matchedGeometryEffect(id: "active", in: namespace)
                 } else if isHovering {
@@ -383,7 +389,7 @@ private struct SidebarRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DimensionalPressStyle())
         .focusEffectDisabled()
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.14), value: isHovering)

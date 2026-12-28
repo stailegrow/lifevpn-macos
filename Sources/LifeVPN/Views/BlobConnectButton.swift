@@ -10,6 +10,7 @@ import SwiftUI
 /// те же 0,38 секунды, что и в Android-версии.
 struct BlobConnectButton: View {
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     let state: ConnectionState
     let isEnabled: Bool
@@ -27,15 +28,22 @@ struct BlobConnectButton: View {
     private static let sparkleDuration: Double = 0.7
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
-            Canvas { context, canvasSize in
-                draw(&context, size: canvasSize, now: timeline.date)
+        Button {
+            if isEnabled { action() }
+        } label: {
+            TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
+                Canvas { context, canvasSize in
+                    draw(&context, size: canvasSize, now: timeline.date)
+                }
             }
+            .frame(width: size, height: size)
+            .contentShape(Circle().inset(by: size * 0.24))
         }
-        .frame(width: size, height: size)
-        .contentShape(Circle().inset(by: size * 0.24))
+        .buttonStyle(DimensionalPressStyle())
+        .focusEffectDisabled()
+        .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.55)
-        .onTapGesture { if isEnabled { action() } }
+        .accessibilityLabel(state.isConnected ? L.t("Отключиться", "Disconnect") : L.t("Подключиться", "Connect"))
         .help(state.isConnected ? L.t("Отключиться", "Disconnect") : L.t("Подключиться", "Connect"))
         .onAppear { target = Amplitudes.of(state); previous = target }
         .onChange(of: state) { _, new in
@@ -144,6 +152,24 @@ struct BlobConnectButton: View {
         blobContext.fill(shape, with: .linearGradient(Gradient(colors: fillColors),
                                                startPoint: gradientStart,
                                                endPoint: gradientEnd))
+
+        // A broad top-lit surface and soft lower shade keep the same semantic
+        // colors and animated geometry while giving the power control some relief.
+        if !reduceTransparency {
+            blobContext.fill(shape, with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: .white.opacity(0.20), location: 0),
+                    .init(color: .clear, location: 0.43),
+                    .init(color: .clear, location: 0.62),
+                    .init(color: .black.opacity(0.22), location: 1)
+                ]),
+                startPoint: CGPoint(x: center.x, y: center.y - blobRadius),
+                endPoint: CGPoint(x: center.x, y: center.y + blobRadius)))
+            blobContext.stroke(shape, with: .linearGradient(
+                Gradient(colors: [.white.opacity(0.28), .clear, .black.opacity(0.18)]),
+                startPoint: CGPoint(x: center.x, y: center.y - blobRadius),
+                endPoint: CGPoint(x: center.x, y: center.y + blobRadius)), lineWidth: 0.9)
+        }
 
         // Блик внутри пятна: обрезан по его форме, поэтому не вылезает.
         var sheen = blobContext

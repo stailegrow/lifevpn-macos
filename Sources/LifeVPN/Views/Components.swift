@@ -37,9 +37,12 @@ struct CircleIconButton: View {
                 .font(.system(size: UI.s(11.5), weight: .semibold))
                 .foregroundStyle(isHovering ? palette.textPrimary : palette.textSecondary)
                 .frame(width: UI.s(28), height: UI.s(28))
-                .background(isHovering ? palette.hoverFill.opacity(1.6) : palette.hoverFill, in: Circle())
+                .background {
+                    Circle().fill(isHovering ? palette.hoverFill.opacity(1.6) : palette.hoverFill)
+                        .buttonRelief(Circle())
+                }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DimensionalPressStyle())
         .focusEffectDisabled()
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.15), value: isHovering)
@@ -442,8 +445,11 @@ struct AccentButtonStyle: ButtonStyle {
             .foregroundStyle(palette.onAccent)
             .padding(.horizontal, UI.s(16))
             .padding(.vertical, UI.s(9))
-            .background(palette.accentGradient,
-                        in: RoundedRectangle(cornerRadius: UI.s(12), style: .continuous))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: UI.s(12), style: .continuous)
+                shape.fill(palette.accentGradient)
+                    .buttonRelief(shape, colored: true, pressed: configuration.isPressed)
+            }
             .shadow(color: palette.accent.opacity(0.35), radius: 10, y: 4)
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
@@ -458,7 +464,11 @@ struct OutlineButtonStyle: ButtonStyle {
             .foregroundStyle(palette.textPrimary)
             .padding(.horizontal, UI.s(15))
             .padding(.vertical, UI.s(9))
-            .background(palette.hoverFill, in: RoundedRectangle(cornerRadius: UI.s(12), style: .continuous))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: UI.s(12), style: .continuous)
+                shape.fill(palette.hoverFill)
+                    .buttonRelief(shape, pressed: configuration.isPressed)
+            }
             .overlay(RoundedRectangle(cornerRadius: UI.s(12), style: .continuous)
                 .strokeBorder(palette.glassEdge.opacity(1.4), lineWidth: 1))
             .opacity(configuration.isPressed ? 0.6 : 1)

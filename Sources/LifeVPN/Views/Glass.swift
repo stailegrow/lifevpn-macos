@@ -28,17 +28,33 @@ struct GlassSurface: ViewModifier {
                         // existing aurora genuinely shows through the same cards.
                         shape.fill(.ultraThinMaterial).opacity(0.22)
                         shape.fill(palette.glass)
+                        if module {
+                            shape.fill(LinearGradient(stops: [
+                                .init(color: .white.opacity(palette.isDark ? 0.045 : 0.11), location: 0),
+                                .init(color: .clear, location: 0.36),
+                                .init(color: .clear, location: 0.67),
+                                .init(color: .black.opacity(palette.isDark ? 0.07 : 0.045), location: 1)
+                            ], startPoint: .top, endPoint: .bottom))
+                        }
                     }
                 }
-                .shadow(color: .black.opacity(module ? (palette.isDark ? 0.20 : 0.08) : (elevated ? (palette.isDark ? 0.45 : 0.14) : 0)),
-                        radius: module ? 5 : (elevated ? 24 : 0),
-                        y: module ? 2 : (elevated ? 12 : 0))
+                .shadow(color: .black.opacity(module ? (palette.isDark ? 0.29 : 0.13) : (elevated ? (palette.isDark ? 0.45 : 0.14) : 0)),
+                        radius: module ? 9 : (elevated ? 24 : 0),
+                        y: module ? 4 : (elevated ? 12 : 0))
             }
             .overlay {
                 if module {
                     shape.strokeBorder(palette.isDark ? Color.white.opacity(contrast == .increased ? 0.52 : 0.29) : Color.white.opacity(0.90), lineWidth: 1.7)
-                    shape.inset(by: 3.15)
-                        .strokeBorder(palette.isDark ? Color.white.opacity(0.12) : palette.textPrimary.opacity(contrast == .increased ? 0.24 : 0.12), lineWidth: 0.8)
+                    // Build an explicitly concentric inner continuous shape.
+                    // strokeBorder adds its half-width internally; the inner
+                    // bounds and corner radius must both shrink by 3.15pt.
+                    RoundedRectangle(cornerRadius: max(0, radius - 3.15), style: .continuous)
+                        .strokeBorder(LinearGradient(
+                            colors: palette.isDark
+                                ? [.white.opacity(0.28), .white.opacity(0.11), .white.opacity(0.065)]
+                                : [.white.opacity(0.94), palette.textPrimary.opacity(0.08), palette.textPrimary.opacity(contrast == .increased ? 0.24 : 0.16)],
+                            startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+                        .padding(3.15)
                 } else {
                     shape.strokeBorder(palette.glassEdge, lineWidth: 1)
                 }
@@ -49,6 +65,47 @@ struct GlassSurface: ViewModifier {
 extension View {
     func glass(radius: CGFloat = UI.s(22), elevated: Bool = false, module: Bool = false) -> some View {
         modifier(GlassSurface(radius: radius, elevated: elevated, module: module))
+    }
+}
+
+/// A shallow surface relief applied to existing button fills, not their labels.
+struct ButtonRelief<S: InsettableShape>: ViewModifier {
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let shape: S
+    let colored: Bool
+    let pressed: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if !reduceTransparency {
+                    shape.fill(LinearGradient(stops: [
+                        .init(color: .white.opacity(pressed ? 0.025 : (colored ? 0.16 : (palette.isDark ? 0.10 : 0.28))), location: 0),
+                        .init(color: .clear, location: 0.48),
+                        .init(color: .black.opacity(pressed ? 0.14 : (colored ? 0.14 : 0.055)), location: 1)
+                    ], startPoint: .top, endPoint: .bottom))
+                    shape.strokeBorder(LinearGradient(
+                        colors: [.white.opacity(pressed ? 0.10 : (colored ? 0.30 : 0.18)), .clear, .black.opacity(0.16)],
+                        startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+                }
+            }
+            .shadow(color: .black.opacity(pressed ? 0.05 : (palette.isDark ? 0.23 : 0.11)),
+                    radius: pressed ? 1 : 3, y: pressed ? 0.5 : 2)
+            .allowsHitTesting(false)
+    }
+}
+
+extension View {
+    func buttonRelief<S: InsettableShape>(_ shape: S, colored: Bool = false, pressed: Bool = false) -> some View {
+        modifier(ButtonRelief(shape: shape, colored: colored, pressed: pressed))
+    }
+}
+
+/// Press feedback on already-shaped controls. No scale/geometry changes.
+struct DimensionalPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.brightness(configuration.isPressed ? -0.07 : 0)
     }
 }
 
