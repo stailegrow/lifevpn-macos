@@ -266,13 +266,13 @@ struct QRScannerSheet: View {
             }
 
             // Рамка прицела — чтобы было понятно, куда наводить.
-            CutRect(cut: UI.s(18), corners: Set(CutRect.Corner.allCases))
+            RoundedRectangle(cornerRadius: UI.s(18), style: .continuous)
                 .strokeBorder(palette.accent.opacity(0.7), lineWidth: 1.5)
                 .padding(UI.s(34))
                 .allowsHitTesting(false)
         }
         .frame(height: 280)
-        .clipShape(CutRect(cut: UI.s(10)))
+        .clipShape(RoundedRectangle(cornerRadius: UI.s(10), style: .continuous))
 
     }
 

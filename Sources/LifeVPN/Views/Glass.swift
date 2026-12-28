@@ -3,6 +3,47 @@ import SwiftUI
 
 // MARK: - Стекло
 
+/// Shared approved continuous rounded outline geometry. Strokes are entirely
+/// inside their own bounds; the inner rounded corner shrinks by the same
+/// amount as its bounds. Centerline insets .85 and 3.55 give a 1.45pt gap.
+enum ModuleFrameGeometry {
+    static let outerWidth: CGFloat = 1.7
+    static let innerWidth: CGFloat = 0.8
+    static let innerInset: CGFloat = 3.15
+    static var outerCenterline: CGFloat { outerWidth / 2 }
+    static var innerCenterline: CGFloat { innerInset + innerWidth / 2 }
+    static var clearGap: CGFloat { innerInset - outerWidth }
+    static func innerRadius(_ radius: CGFloat) -> CGFloat { max(0, radius - innerInset) }
+    static func shape(_ radius: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+    }
+}
+
+/// Identical outlines on section cards, sidebars, sheets, popup modules and
+/// transient module banners. No hit testing and no additional layout.
+struct ModuleOutline: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.colorSchemeContrast) private var contrast
+    let radius: CGFloat
+
+    var body: some View {
+        ZStack {
+            ModuleFrameGeometry.shape(radius)
+                .strokeBorder(palette.isDark ? Color.white.opacity(contrast == .increased ? 0.52 : 0.29) : Color.white.opacity(0.90),
+                              lineWidth: ModuleFrameGeometry.outerWidth)
+            ModuleFrameGeometry.shape(ModuleFrameGeometry.innerRadius(radius))
+                .strokeBorder(LinearGradient(
+                    colors: palette.isDark
+                        ? [.white.opacity(0.28), .white.opacity(0.11), .white.opacity(0.065)]
+                        : [.white.opacity(0.94), palette.textPrimary.opacity(0.08), palette.textPrimary.opacity(contrast == .increased ? 0.24 : 0.16)],
+                    startPoint: .top,endPoint: .bottom), lineWidth: ModuleFrameGeometry.innerWidth)
+                .padding(ModuleFrameGeometry.innerInset)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Стеклянная поверхность «Обсидиана»: размытие того, что под ней,
 /// полупрозрачная подложка темы и тонкая светлая кромка.
 ///
@@ -11,13 +52,12 @@ import SwiftUI
 struct GlassSurface: ViewModifier {
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
     let radius: CGFloat
     let elevated: Bool
     let module: Bool
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shape = ModuleFrameGeometry.shape(radius)
         return content
             .background {
                 ZStack {
@@ -44,17 +84,7 @@ struct GlassSurface: ViewModifier {
             }
             .overlay {
                 if module {
-                    shape.strokeBorder(palette.isDark ? Color.white.opacity(contrast == .increased ? 0.52 : 0.29) : Color.white.opacity(0.90), lineWidth: 1.7)
-                    // Build an explicitly concentric inner continuous shape.
-                    // strokeBorder adds its half-width internally; the inner
-                    // bounds and corner radius must both shrink by 3.15pt.
-                    RoundedRectangle(cornerRadius: max(0, radius - 3.15), style: .continuous)
-                        .strokeBorder(LinearGradient(
-                            colors: palette.isDark
-                                ? [.white.opacity(0.28), .white.opacity(0.11), .white.opacity(0.065)]
-                                : [.white.opacity(0.94), palette.textPrimary.opacity(0.08), palette.textPrimary.opacity(contrast == .increased ? 0.24 : 0.16)],
-                            startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
-                        .padding(3.15)
+                    ModuleOutline(radius: radius)
                 } else {
                     shape.strokeBorder(palette.glassEdge, lineWidth: 1)
                 }

@@ -65,19 +65,21 @@ struct HomeTab: View {
                     Button(L.t("Обновить", "Update")) {
                         Task { await updater.install() }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(DimensionalPressStyle())
                     .font(Typography.label(11))
                     .foregroundStyle(palette.textPrimary)
                     .padding(.horizontal, UI.s(12))
                     .padding(.vertical, UI.s(6))
-                    .background(palette.accentStart.opacity(0.25), in: Capsule())
+                    .background {
+                        Capsule().fill(palette.accentStart.opacity(0.25))
+                            .buttonRelief(Capsule(), colored: true)
+                    }
                 }
             }
             .padding(.horizontal, UI.s(12))
             .padding(.vertical, UI.s(10))
             .background(palette.accentStart.opacity(0.12), in: RoundedRectangle(cornerRadius: UI.s(14), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: UI.s(14), style: .continuous)
-                .strokeBorder(palette.accentStart.opacity(0.35), lineWidth: 1))
+            .glass(radius: UI.s(14), module: true)
         }
     }
 
@@ -125,8 +127,7 @@ struct HomeTab: View {
         .padding(.horizontal, UI.s(12))
         .padding(.vertical, UI.s(9))
         .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: UI.s(14), style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: UI.s(14), style: .continuous)
-            .strokeBorder(tint.opacity(0.3), lineWidth: 1))
+        .glass(radius: UI.s(14), module: true)
     }
 
     // MARK: - Подписка и узлы

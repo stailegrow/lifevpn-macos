@@ -77,10 +77,12 @@ jobs:
           # Контрольная сумма архива: приложение сверяет её перед установкой.
           shasum -a 256 "dist/LifeVPN-$V.zip" | awk '{print $1}' > "dist/LifeVPN-$V.zip.sha256"
           ASSETS=("dist/LifeVPN-$V.zip" "dist/LifeVPN-$V.zip.sha256")
-          # For the coordinated 3.3.0 rollout the release MUST be signed;
-          # never expose an unusable update, even as a draft.
-          if [ "$V" = "3.3.0" ] && [ -z "$UPDATE_SIGNING_KEY" ]; then
-            echo "::error title=Нет подписи::Для 3.3.0 необходим существующий UPDATE_SIGNING_KEY."
+          # Only the coordinated 3.3.0 / 3.3.1 rollouts require the
+          # verified draft gate. Preserve the existing workflow for other versions.
+          COORDINATED_DRAFT=false
+          case "$V" in 3.3.0|3.3.1) COORDINATED_DRAFT=true ;; esac
+          if [ "$COORDINATED_DRAFT" = true ] && [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error title=Нет подписи::Для $V необходим существующий UPDATE_SIGNING_KEY."
             exit 1
           fi
           # Подпись издателя: без неё приложение не ставит обновление само,
@@ -91,7 +93,7 @@ jobs:
           else
             echo "::warning title=Нет подписи::Секрет UPDATE_SIGNING_KEY не задан — релиз без .sig, автообновление 3.1.5+ на него не встанет."
           fi
-          if [ "$V" = "3.3.0" ]; then
+          if [ "$COORDINATED_DRAFT" = true ]; then
             # Verify against the same pinned public key as the installed app.
             # Do not log, export or create any private signing identity.
             PUBLIC_KEY="$(sed -n 's/.*static let publicKeyBase64 = "\([^"]*\)".*/\1/p' Sources/LifeVPN/Core/Updater.swift)"

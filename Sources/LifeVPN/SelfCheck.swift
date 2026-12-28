@@ -711,6 +711,16 @@ enum SelfCheck {
             try equal(relaunched.preHoliday331PaletteID,"amoled","previous selection still retained")
         }
 
+        check("Module edges use a shared concentric continuous corner on every surface size") {
+            try expect(abs(ModuleFrameGeometry.outerCenterline - 0.85) < 0.0001, "outer centerline")
+            try expect(abs(ModuleFrameGeometry.innerCenterline - 3.55) < 0.0001, "inner centerline")
+            try expect(abs(ModuleFrameGeometry.clearGap - 1.45) < 0.0001, "uniform clear gap")
+            for radius in [UI.s(14),UI.s(16),UI.s(18),UI.s(22),UI.s(24)] {
+                try expect(abs(radius - ModuleFrameGeometry.innerRadius(radius) - ModuleFrameGeometry.innerInset) < 0.0001,"concentric radius")
+                try expect(ModuleFrameGeometry.innerRadius(radius) > ModuleFrameGeometry.innerWidth/2,"rounded inner path")
+            }
+        }
+
         check("живой фон: 1.25×, пауза и возобновление без скачков") {
             var clock = BackgroundMotionClock()
             try equal(clock.time(at: 100), 0, "не запущен")

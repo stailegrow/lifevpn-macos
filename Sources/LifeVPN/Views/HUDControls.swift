@@ -47,7 +47,7 @@ struct SheetChrome<Content: View, Footer: View>: View {
         }
         .frame(width: width)
         .glass(radius: UI.s(22), module: true)
-        .background(palette.background)
+        .background(palette.background, in: ModuleFrameGeometry.shape(UI.s(22)))
     }
 }
 
@@ -73,7 +73,7 @@ struct HUDSegmented<Value: Hashable>: View {
                         .padding(.horizontal, UI.s(14))
                         .padding(.vertical, UI.s(7))
                         .background {
-                            let shape = CutRect(cut: UI.s(13))
+                            let shape = RoundedRectangle(cornerRadius: UI.s(13), style: .continuous)
                             shape.fill(isActive ? palette.accent.opacity(0.22) : palette.rowFill)
                                 .buttonRelief(shape, colored: isActive)
                         }
@@ -103,7 +103,7 @@ struct HUDTextField: View {
             .foregroundStyle(palette.textPrimary)
             .padding(.horizontal, UI.s(9))
             .padding(.vertical, UI.s(8))
-            .background(palette.background.opacity(0.55), in: CutRect(cut: UI.s(12)))
+            .background(palette.background.opacity(0.55), in: RoundedRectangle(cornerRadius: UI.s(12), style: .continuous))
     }
 }
 
@@ -120,7 +120,7 @@ struct HUDTextArea: View {
             .scrollContentBackground(.hidden)
             .padding(UI.s(6))
             .frame(height: height)
-            .background(palette.background.opacity(0.55), in: CutRect(cut: UI.s(12)))
+            .background(palette.background.opacity(0.55), in: RoundedRectangle(cornerRadius: UI.s(12), style: .continuous))
     }
 }
 
@@ -141,7 +141,6 @@ struct HUDMenuItem: Identifiable {
 
 struct HUDMenuPanel: View {
     @Environment(\.palette) private var palette
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let items: [HUDMenuItem]
 
@@ -173,28 +172,15 @@ struct HUDMenuPanel: View {
             }
         }
         .clipShape(shape)
-        .overlay {
-            CutRect(cut: max(0,shape.cut - 0.85), corners: shape.corners)
-                .stroke(palette.isDark ? Color.white.opacity(contrast == .increased ? 0.52 : 0.29) : Color.white.opacity(0.90), lineWidth: 1.7)
-                .padding(0.85)
-                .allowsHitTesting(false)
-            CutRect(cut: max(0,shape.cut - 3.55), corners: shape.corners)
-                .stroke(LinearGradient(colors: palette.isDark
-                    ? [.white.opacity(0.28), .white.opacity(0.11), .white.opacity(0.065)]
-                    : [.white.opacity(0.94), palette.textPrimary.opacity(0.08), palette.textPrimary.opacity(contrast == .increased ? 0.24 : 0.16)],
-                    startPoint:.top,endPoint:.bottom), lineWidth:0.8)
-                .padding(3.55)
-                .allowsHitTesting(false)
-        }
+        .overlay { ModuleOutline(radius: cornerRadius) }
         .shadow(color: .black.opacity(palette.isDark ? 0.29 : 0.13), radius: 9, y: 4)
         // Иначе macOS рисует поверх первой строки синее кольцо фокуса,
         // которое к нашему оформлению отношения не имеет.
         .focusEffectDisabled()
     }
 
-    private var shape: CutRect {
-        CutRect(cut: UI.s(13), corners: [.topLeading, .bottomTrailing])
-    }
+    private var cornerRadius: CGFloat { UI.s(18) }
+    private var shape: RoundedRectangle { ModuleFrameGeometry.shape(cornerRadius) }
 
     private func row(_ item: HUDMenuItem) -> some View {
         let isHovered = hovered == item.id
@@ -219,7 +205,7 @@ struct HUDMenuPanel: View {
             .padding(.horizontal, UI.s(9))
             .padding(.vertical, UI.s(7))
             .background(
-                CutRect(cut: UI.s(6), corners: [.topLeading, .bottomTrailing])
+                RoundedRectangle(cornerRadius: UI.s(6), style: .continuous)
                     .fill(isHovered ? palette.accent.opacity(0.12) : Color.clear)
             )
             .contentShape(Rectangle())
@@ -244,11 +230,11 @@ struct DangerButtonStyle: ButtonStyle {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background {
-                let shape = CutRect(cut: 6, corners: [.topLeading, .bottomTrailing])
+                let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
                 shape.fill(palette.bad).buttonRelief(shape, colored:true, pressed:configuration.isPressed)
             }
             .overlay(
-                CutRect(cut: 6, corners: [.topLeading, .bottomTrailing])
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
             )
             .opacity(configuration.isPressed ? 0.75 : 1)

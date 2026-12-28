@@ -430,7 +430,7 @@ struct NoticeBanner: View {
         }
         .padding(.horizontal, UI.s(13))
         .padding(.vertical, UI.s(11))
-        .glass(radius: UI.s(16), elevated: true)
+        .glass(radius: UI.s(16), elevated: true, module: true)
     }
 }
 
