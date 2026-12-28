@@ -16,6 +16,16 @@ TAG="v${VERSION}"
 DIST="${ROOT}/dist"
 ZIP="${DIST}/LifeVPN-${VERSION}.zip"
 
+# Coordinated releases are signed and staged by CI, never published by this
+# local convenience command. Check before any build or GitHub operation.
+if [ "${1:-}" = "--publish" ]; then
+  case "${VERSION}" in
+    3.4.0)
+      echo "Для ${VERSION} используйте подписанный черновик официального CI; локальная публикация отключена." >&2
+      exit 1 ;;
+  esac
+fi
+
 "${ROOT}/Scripts/package-app.sh" release
 
 mkdir -p "${DIST}"

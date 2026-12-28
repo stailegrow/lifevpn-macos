@@ -17,12 +17,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/stailegrow/lifevpn-macos/releases/latest"><b>⬇ Скачать для macOS</b></a>
+  <a href="https://github.com/stailegrow/Life/releases"><b>⬇ Скачать для macOS (теги macos-v…)</b></a>
   &nbsp;·&nbsp; <a href="#установка">Установка</a>
   &nbsp;·&nbsp; <a href="#english">English</a>
 </p>
 
 ---
+
+> **Переход на единый репозиторий Life.** Версия 3.4.0 является последним переходным выпуском этого репозитория. Дальнейшие выпуски macOS с тегами `macos-v…` находятся в [едином репозитории Life](https://github.com/stailegrow/Life/releases). Установленные версии получают подписанное обновление автоматически; старые релизы сохраняются.
 
 ## Одна кнопка — и вы под защитой
 

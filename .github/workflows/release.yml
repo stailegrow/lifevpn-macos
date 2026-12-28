@@ -41,7 +41,7 @@ jobs:
       - name: Свежий Xcode
         if: steps.check.outputs.exists == 'false'
         run: |
-          if [ "${{ steps.v.outputs.version }}" = "3.3.1" ]; then
+          if [ "${{ steps.v.outputs.version }}" = "3.3.1" ] || [ "${{ steps.v.outputs.version }}" = "3.4.0" ]; then
             # Same Xcode/Swift toolchain as the verified 3.3.0 run.
             XCODE="/Applications/Xcode_26.3.0.app"
             test -d "$XCODE"
@@ -51,6 +51,10 @@ jobs:
           echo "Использую $XCODE"
           sudo xcode-select -s "$XCODE"
           swift --version
+
+      - name: Проверка подписанного dual-source обновления
+        if: steps.check.outputs.exists == 'false'
+        run: bash Scripts/check-release-discovery.sh
 
       - name: Проверка маршрутов и восстановления utun
         if: steps.check.outputs.exists == 'false'
@@ -85,10 +89,10 @@ jobs:
           # Контрольная сумма архива: приложение сверяет её перед установкой.
           shasum -a 256 "dist/LifeVPN-$V.zip" | awk '{print $1}' > "dist/LifeVPN-$V.zip.sha256"
           ASSETS=("dist/LifeVPN-$V.zip" "dist/LifeVPN-$V.zip.sha256")
-          # Only the coordinated 3.3.0 / 3.3.1 rollouts require the
+          # The coordinated 3.3.0 / 3.3.1 / 3.4.0 rollouts require the
           # verified draft gate. Preserve the existing workflow for other versions.
           COORDINATED_DRAFT=false
-          case "$V" in 3.3.0|3.3.1) COORDINATED_DRAFT=true ;; esac
+          case "$V" in 3.3.0|3.3.1|3.4.0) COORDINATED_DRAFT=true ;; esac
           if [ "$COORDINATED_DRAFT" = true ] && [ -z "$UPDATE_SIGNING_KEY" ]; then
             echo "::error title=Нет подписи::Для $V необходим существующий UPDATE_SIGNING_KEY."
             exit 1

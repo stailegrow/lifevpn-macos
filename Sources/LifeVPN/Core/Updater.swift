@@ -5,7 +5,7 @@ import Foundation
 /// Обновление из релизов GitHub.
 ///
 /// Раз в несколько часов (и по кнопке в настройках) спрашивает у GitHub
-/// последний релиз. Если его версия новее установленной, интерфейс
+/// проверяет основной и переходный источники релизов. Если подписанная версия новее установленной, интерфейс
 /// предлагает обновиться. Обновление — скачать архив релиза, распаковать,
 /// проверить, что внутри то же приложение нужной версии, и подменить бандл
 /// на месте. Подмену делает маленький скрипт, который ждёт, пока
@@ -19,7 +19,7 @@ final class Updater: ObservableObject {
 
     static let shared = Updater()
 
-    static let repository = "stailegrow/lifevpn-macos"
+    static let repository = "stailegrow/Life"
     static var releasesPage: URL { URL(string: "https://github.com/\(repository)/releases")! }
 
     struct Release: Equatable {
@@ -32,6 +32,7 @@ final class Updater: ObservableObject {
         /// установка не выполняется.
         let signature: URL?
         let size: Int64
+        let sha256: String
     }
 
     enum Phase: Equatable {
@@ -81,81 +82,54 @@ final class Updater: ObservableObject {
         }
         phase = .checking
 
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest")!)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("LifeVPN/\(AppVersion.short)", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 20
+        async let canonical = checkSource(.canonical)
+        async let legacy = checkSource(.legacy)
+        let results = await [canonical, legacy]
+        lastChecked = Date()
+        let candidates = results.compactMap { try? $0.get() }.compactMap { $0 }
+        if let c = MacReleaseDiscovery.select(candidates, current: AppVersion.short) {
+            latest = Release(version: c.version, notes: c.notes, page: c.page, archive: c.archive, checksum: c.checksum, signature: c.signature, size: c.size, sha256: c.sha256)
+            phase = .available
+        } else {
+            latest = nil
+            let canonicalSucceeded: Bool
+            if case .success = results[0] { canonicalSucceeded = true } else { canonicalSucceeded = false }
+            phase = canonicalSucceeded ? .upToDate : .failed(L.t("Не удалось проверить основной источник обновлений", "Could not check the primary update source"))
+        }
+    }
 
+    private func checkSource(_ source: ReleaseSource) async -> Result<MacReleaseCandidate?, Error> {
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            var request = URLRequest(url: source.api)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("LifeVPN/\(AppVersion.short)", forHTTPHeaderField: "User-Agent")
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForResource = 10
+            let session = URLSession(configuration: configuration, delegate: NoReleaseAPIRedirect(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            let (bytes, response) = try await session.bytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            lastChecked = Date()
-            if status == 404 {
-                // Релизов ещё нет — это не ошибка, просто обновляться не на что.
-                latest = nil
-                phase = .upToDate
-                return
+            if status == 404 { return .success(nil) }
+            guard status == 200 else { throw UpdateError("GitHub HTTP \(status)") }
+            var data = Data(); for try await byte in bytes { guard data.count < 4 * 1024 * 1024 else { throw UpdateError("Release metadata too large") }; data.append(byte) }
+            let decoder = JSONDecoder()
+            let payloads = source.list ? try decoder.decode([MacReleasePayload].self, from: data) : [try decoder.decode(MacReleasePayload.self, from: data)]
+            guard payloads.count <= 100 else { throw UpdateError("Release list too large") }
+            let candidates = payloads.compactMap { MacReleaseDiscovery.candidate($0, source: source) }.filter { MacReleaseDiscovery.newer($0.version, AppVersion.short) }.sorted { MacReleaseDiscovery.newer($0.version, $1.version) }
+            for candidate in candidates.prefix(3) {
+                do {
+                    let (data, response) = try await Self.fetchSmall(candidate.signature, timeout: 5)
+                    guard (response as? HTTPURLResponse)?.statusCode == 200,
+                          let string = String(data: data, encoding: .utf8), let signature = Data(base64Encoded: string.trimmingCharacters(in: .whitespacesAndNewlines)),
+                          UpdateSignature.verify(signature, product: "lifevpn-macos", version: candidate.version, sha256: candidate.sha256) else { continue }
+                    return .success(candidate)
+                } catch { continue }
             }
-            guard status == 200 else {
-                phase = .failed(L.t("GitHub ответил кодом \(status)", "GitHub answered with code \(status)"))
-                return
-            }
-
-            let payload = try JSONDecoder().decode(ReleasePayload.self, from: data)
-            let version = payload.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
-            guard let asset = payload.assets.first(where: { $0.name.hasSuffix(".zip") }),
-                  let archive = URL(string: asset.browser_download_url),
-                  let page = URL(string: payload.html_url) else {
-                phase = .upToDate
-                return
-            }
-            // Без контрольной суммы обновление не ставим: архив нечем сверить.
-            guard let sumAsset = payload.assets.first(where: { $0.name == asset.name + ".sha256" }),
-                  let checksum = URL(string: sumAsset.browser_download_url),
-                  Self.isOwnReleaseAsset(archive), Self.isOwnReleaseAsset(checksum) else {
-                phase = .upToDate
-                return
-            }
-
-            let signature = payload.assets.first(where: { $0.name == asset.name + ".sig" })
-                .flatMap { URL(string: $0.browser_download_url) }
-                .flatMap { Self.isOwnReleaseAsset($0) ? $0 : nil }
-            let release = Release(version: version, notes: payload.body ?? "",
-                                  page: page, archive: archive, checksum: checksum,
-                                  signature: signature, size: asset.size)
-            if Self.isNewer(version, than: AppVersion.short) {
-                latest = release
-                phase = .available
-            } else {
-                latest = nil
-                phase = .upToDate
-            }
-        } catch {
-            lastChecked = Date()
-            phase = .failed(error.localizedDescription)
-        }
+            return .success(nil)
+        } catch { return .failure(error) }
     }
 
-    /// Сравнение «2.10.0» > «2.9.3» по числам, а не по строкам. Сборка без
-    /// Info.plist («dev», запуск через swift run) обновлений не предлагает —
-    /// иначе разработческий запуск вечно просил бы обновиться.
-    /// Скачиваем только файлы релизов нашего репозитория и только по https.
-    static func isOwnReleaseAsset(_ url: URL) -> Bool {
-        url.scheme == "https" && url.host == "github.com"
-            && url.path.hasPrefix("/\(repository)/releases/download/")
-    }
-
-    nonisolated static func isNewer(_ candidate: String, than current: String) -> Bool {
-        guard current != "dev" else { return false }
-        let a = candidate.split(separator: ".").map { Int($0) ?? 0 }
-        let b = current.split(separator: ".").map { Int($0) ?? 0 }
-        for index in 0..<max(a.count, b.count) {
-            let x = index < a.count ? a[index] : 0
-            let y = index < b.count ? b[index] : 0
-            if x != y { return x > y }
-        }
-        return false
-    }
+    nonisolated static func isNewer(_ candidate: String, than current: String) -> Bool { MacReleaseDiscovery.newer(candidate, current) }
 
     // MARK: - Установка
 
@@ -212,7 +186,7 @@ final class Updater: ObservableObject {
                 throw UpdateError(L.t("не удалось получить контрольную сумму архива", "could not fetch the archive checksum"))
             }
             let actual = try Self.sha256(of: zip)
-            guard actual == expected else {
+            guard actual == expected, actual == release.sha256 else {
                 throw UpdateError(L.t("контрольная сумма архива не совпала — обновление не установлено",
                                       "the archive checksum does not match — the update was not installed"))
             }
@@ -333,15 +307,15 @@ final class Updater: ObservableObject {
 
     /// Маленький файл релиза (контрольная сумма, подпись): только HTTPS на
     /// каждом перенаправлении и не больше 64 КиБ.
-    private static func fetchSmall(_ url: URL, direct: Bool = false) async throws -> (Data, URLResponse) {
+    private static func fetchSmall(_ url: URL, direct: Bool = false, timeout: TimeInterval = 30) async throws -> (Data, URLResponse) {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForResource = 30
+        configuration.timeoutIntervalForResource = timeout
         if direct { configuration.connectionProxyDictionary = [:] }
         let session = URLSession(configuration: configuration,
-                                 delegate: SubscriptionFetcher.SecureRedirectDelegate(), delegateQueue: nil)
+                                 delegate: ReleaseAssetRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(from: url)
-        guard data.count <= 64 * 1024 else { throw UpdateError(L.t("файл релиза слишком большой", "the release file is too large")) }
+        let (bytes, response) = try await session.bytes(from: url)
+        var data = Data(); for try await byte in bytes { guard data.count < 64 * 1024 else { throw UpdateError(L.t("файл релиза слишком большой", "the release file is too large")) }; data.append(byte) }
         return (data, response)
     }
 
@@ -367,18 +341,19 @@ final class Updater: ObservableObject {
         }
     }
 
-    private struct ReleasePayload: Decodable {
-        let tag_name: String
-        let html_url: String
-        let body: String?
-        let assets: [Asset]
 
-        struct Asset: Decodable {
-            let name: String
-            let browser_download_url: String
-            let size: Int64
-        }
+}
+
+private func isAllowedReleaseHost(_ url: URL) -> Bool {
+    url.scheme == "https" && url.port == nil && url.user == nil && url.password == nil && ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com"].contains(url.host ?? "")
+}
+private final class ReleaseAssetRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(request.url.map(isAllowedReleaseHost) == true ? request : nil)
     }
+}
+private final class NoReleaseAPIRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
 }
 
 struct UpdateError: LocalizedError {
@@ -431,7 +406,7 @@ private final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
-        guard let url = request.url, url.scheme?.lowercased() == "https" else {
+        guard let url = request.url, isAllowedReleaseHost(url) else {
             completionHandler(nil)
             task.cancel()
             return
