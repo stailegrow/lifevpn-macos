@@ -194,28 +194,21 @@ struct SettingsTab: View {
         .scrollIndicators(.never)
     }
 
-    /// Темы двумя ровными рядами — тёмные и светлые, — каждая мини-превью
-    /// окна в своих цветах. Одиннадцать кружков в сетке переносились на
-    /// вторую строку, а белые светлые темы резали глаз на тёмном фоне.
+    /// One compact strip; retain the tile's fixed preview dimensions,
+    /// scrolling horizontally rather than shrinking it in a narrow pane.
     private var themeCard: some View {
         Card(title: L.t("Тема", "Theme")) {
-            themeRow(L.t("Тёмные", "Dark"), Palette.all.filter(\.isDark))
-            themeRow(L.t("Светлые", "Light"), Palette.all.filter { !$0.isDark })
-        }
-    }
-
-    private func themeRow(_ title: String, _ options: [Palette]) -> some View {
-        VStack(alignment: .leading, spacing: UI.s(7)) {
-            Text(title)
-                .font(Typography.label(10.5))
-                .foregroundStyle(palette.textSecondary)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: UI.s(8)), count: 6),
-                      spacing: UI.s(8)) {
-                ForEach(options) { option in
-                    ThemeTile(option: option, isOn: settings.paletteID == option.id) {
-                        withAnimation(.easeOut(duration: 0.25)) { settings.paletteID = option.id }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: UI.s(8)) {
+                    ForEach(Palette.all) { option in
+                        ThemeTile(option: option, isOn: settings.paletteID == option.id) {
+                            withAnimation(.easeOut(duration: 0.25)) { settings.paletteID = option.id }
+                        }
+                        .frame(width: UI.s(64))
                     }
                 }
+                // The selected checkmark and hover effect extend a few pixels.
+                .padding(UI.s(4))
             }
         }
     }
@@ -284,6 +277,10 @@ struct SettingsTab: View {
         Card(title: L.t("О программе", "About")) {
             row(L.t("Версия", "Version"), "Life VPN \(AppVersion.short)")
             row(L.t("Ядро", "Core"), coreVersion)
+            Link("IP Geolocation by DB-IP", destination: URL(string: "https://db-ip.com/")!)
+                .font(Typography.body(10))
+                .foregroundStyle(palette.textSecondary)
+                .help("DB-IP Country Lite · CC BY 4.0 · December 2026")
             Rectangle().fill(palette.glassEdge).frame(height: 1)
             HStack(alignment: .center, spacing: UI.s(10)) {
                 VStack(alignment: .leading, spacing: UI.s(2)) {

@@ -1,0 +1,5 @@
+IP Geolocation by DB-IP — https://db-ip.com/
+Data: DB-IP IP to Country Lite, December 2026. Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+Source: https://db-ip.com/db/download/ip-to-country-lite
+The original data was converted to LifeVPN's compact offline LFCI country-range table; adjacent same-country records are merged, and unknown/non-ISO country codes are omitted. These are approximate ingress IP geolocation labels and do not establish the tunnel exit location.
+Show the above DB-IP attribution in About/Settings and bundle this notice in each distributed package; do not imply DB-IP endorsement.

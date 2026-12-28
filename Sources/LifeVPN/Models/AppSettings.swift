@@ -58,7 +58,7 @@ final class AppSettings: ObservableObject {
         let payload = (try? Data(contentsOf: settingsURL))
             .flatMap { try? JSONDecoder().decode(Payload.self, from: $0) } ?? Payload()
 
-        paletteID = Palette.named(payload.paletteID).id
+        paletteID = Palette.migratedID(payload.paletteID)
         language = payload.language ?? .system
         socksPort = payload.socksPort
         httpPort = payload.httpPort
@@ -78,6 +78,9 @@ final class AppSettings: ObservableObject {
             routing = payload.routing
         }
         isLoading = false
+        // Migrate only the retired theme; all remaining payload settings
+        // including routing, language and ports were loaded above.
+        if paletteID != payload.paletteID { save() }
 
         // Только когда объект собран целиком: до этого обращаться к
         // собственным свойствам нельзя.

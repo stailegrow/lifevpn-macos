@@ -68,7 +68,7 @@ struct HUDSegmented<Value: Hashable>: View {
                     Text(option.title)
                         .font(Typography.heading(11))
                         .tracking(0.6)
-                        .foregroundStyle(isActive ? palette.accent : palette.textSecondary)
+                        .foregroundStyle(isActive ? palette.accentText : palette.textSecondary)
                         .padding(.horizontal, UI.s(14))
                         .padding(.vertical, UI.s(7))
                         .background(
@@ -177,7 +177,7 @@ struct HUDMenuPanel: View {
             HStack(spacing: UI.s(9)) {
                 Image(systemName: item.icon)
                     .font(.system(size: UI.s(11), weight: .semibold))
-                    .foregroundStyle(isHovered ? palette.accent : palette.textSecondary)
+                    .foregroundStyle(isHovered ? palette.accentText : palette.textSecondary)
                     .frame(width: UI.s(15))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title)

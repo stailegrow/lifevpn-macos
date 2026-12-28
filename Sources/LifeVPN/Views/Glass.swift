@@ -10,30 +10,45 @@ import SwiftUI
 /// плашки, — поэтому стиль задан в одном месте.
 struct GlassSurface: ViewModifier {
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     let radius: CGFloat
     let elevated: Bool
+    let module: Bool
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return content
             .background {
                 ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(palette.glass)
+                    if reduceTransparency {
+                        shape.fill(palette.solidSurface)
+                    } else {
+                        // Tint and material compound. Keep the backdrop faint so the
+                        // existing aurora genuinely shows through the same cards.
+                        shape.fill(.ultraThinMaterial).opacity(0.22)
+                        shape.fill(palette.glass)
+                    }
                 }
-                .shadow(color: .black.opacity(elevated ? (palette.isDark ? 0.45 : 0.14) : 0),
-                        radius: elevated ? 24 : 0,
-                        y: elevated ? 12 : 0)
+                .shadow(color: .black.opacity(module ? (palette.isDark ? 0.20 : 0.08) : (elevated ? (palette.isDark ? 0.45 : 0.14) : 0)),
+                        radius: module ? 5 : (elevated ? 24 : 0),
+                        y: module ? 2 : (elevated ? 12 : 0))
             }
             .overlay {
-                shape.strokeBorder(palette.glassEdge, lineWidth: 1)
+                if module {
+                    shape.strokeBorder(palette.isDark ? Color.white.opacity(contrast == .increased ? 0.52 : 0.29) : Color.white.opacity(0.90), lineWidth: 1.7)
+                    shape.inset(by: 3.15)
+                        .strokeBorder(palette.isDark ? Color.white.opacity(0.12) : palette.textPrimary.opacity(contrast == .increased ? 0.24 : 0.12), lineWidth: 0.8)
+                } else {
+                    shape.strokeBorder(palette.glassEdge, lineWidth: 1)
+                }
             }
     }
 }
 
 extension View {
-    func glass(radius: CGFloat = UI.s(22), elevated: Bool = false) -> some View {
-        modifier(GlassSurface(radius: radius, elevated: elevated))
+    func glass(radius: CGFloat = UI.s(22), elevated: Bool = false, module: Bool = false) -> some View {
+        modifier(GlassSurface(radius: radius, elevated: elevated, module: module))
     }
 }
 
@@ -53,6 +68,27 @@ struct SectionLabel: View {
 
 // MARK: - Фон
 
+/// Accumulates monotonic active time; toggling movement or system accessibility
+/// freezes the same visible phase instead of jumping to a new absolute clock.
+struct BackgroundMotionClock {
+    static let speed: TimeInterval = 1.25
+    private var elapsed: TimeInterval = 0
+    private var startedAt: TimeInterval?
+
+    mutating func setRunning(_ running: Bool, at now: TimeInterval) {
+        if running {
+            if startedAt == nil { startedAt = now }
+        } else if let start = startedAt {
+            elapsed += max(0, now - start)
+            startedAt = nil
+        }
+    }
+
+    func time(at now: TimeInterval) -> TimeInterval {
+        (elapsed + (startedAt.map { max(0, now - $0) } ?? 0)) * Self.speed
+    }
+}
+
 /// Живой фон: «северное сияние» — несколько вытянутых мягких световых лент,
 /// которые медленно плывут, поворачиваются и дышат поверх тёмного поля. На
 /// тёмных темах ленты складываются светом (там, где пересекаются, ярче),
@@ -62,7 +98,12 @@ struct SectionLabel: View {
 /// анимацию можно выключить в настройках — тогда ленты стоят на местах.
 struct ObsidianBackground: View {
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var motionClock = BackgroundMotionClock()
     let isAnimated: Bool
+
+    private var shouldAnimate: Bool { isAnimated && !reduceMotion && !reduceTransparency }
 
     private struct Ribbon {
         let x: CGFloat, y: CGFloat          // центр, доли окна
@@ -76,16 +117,16 @@ struct ObsidianBackground: View {
     }
 
     private static let ribbons: [Ribbon] = [
-        Ribbon(x: 0.80, y: 0.16, driftX: 0.10, driftY: 0.06, length: 1.05, thickness: 0.36,
-               angle: -0.45, sway: 0.25, period: 23, phase: 0.0, tone: 0, alpha: 0.55),
-        Ribbon(x: 0.32, y: 0.88, driftX: 0.12, driftY: 0.05, length: 1.10, thickness: 0.32,
-               angle: 0.30, sway: 0.20, period: 29, phase: 1.7, tone: 1, alpha: 0.50),
-        Ribbon(x: 0.64, y: 0.62, driftX: 0.14, driftY: 0.08, length: 0.80, thickness: 0.22,
-               angle: -0.15, sway: 0.35, period: 19, phase: 3.1, tone: 2, alpha: 0.32),
-        Ribbon(x: 0.14, y: 0.22, driftX: 0.08, driftY: 0.08, length: 0.70, thickness: 0.22,
-               angle: 0.80, sway: 0.30, period: 25, phase: 4.4, tone: 0, alpha: 0.22),
-        Ribbon(x: 0.96, y: 0.78, driftX: 0.06, driftY: 0.10, length: 0.70, thickness: 0.26,
-               angle: 1.15, sway: 0.22, period: 31, phase: 2.5, tone: 1, alpha: 0.34)
+        Ribbon(x: 0.72, y: 0.20, driftX: 0.14, driftY: 0.09, length: 1.06, thickness: 0.38,
+               angle: -0.45, sway: 0.25, period: 23, phase: 0.0, tone: 0, alpha: 0.60),
+        Ribbon(x: 0.25, y: 0.83, driftX: 0.13, driftY: 0.07, length: 1.08, thickness: 0.36,
+               angle: 0.30, sway: 0.20, period: 29, phase: 1.7, tone: 1, alpha: 0.52),
+        Ribbon(x: 0.58, y: 0.56, driftX: 0.16, driftY: 0.10, length: 0.95, thickness: 0.25,
+               angle: -0.15, sway: 0.35, period: 19, phase: 3.1, tone: 2, alpha: 0.38),
+        Ribbon(x: 0.17, y: 0.26, driftX: 0.10, driftY: 0.09, length: 0.76, thickness: 0.24,
+               angle: 0.80, sway: 0.30, period: 25, phase: 4.4, tone: 0, alpha: 0.24),
+        Ribbon(x: 0.93, y: 0.76, driftX: 0.08, driftY: 0.11, length: 0.78, thickness: 0.28,
+               angle: 1.15, sway: 0.22, period: 31, phase: 2.5, tone: 1, alpha: 0.36)
     ]
 
     var body: some View {
@@ -93,15 +134,15 @@ struct ObsidianBackground: View {
             palette.background
 
             Group {
-                if isAnimated {
-                    TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
+                if shouldAnimate {
+                    TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
                         Canvas { context, size in
-                            draw(&context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
+                            draw(&context, size: size, time: motionClock.time(at: ProcessInfo.processInfo.systemUptime))
                         }
                     }
                 } else {
                     Canvas { context, size in
-                        draw(&context, size: size, time: 0)
+                        draw(&context, size: size, time: motionClock.time(at: ProcessInfo.processInfo.systemUptime))
                     }
                 }
             }
@@ -109,18 +150,24 @@ struct ObsidianBackground: View {
 
             Image(nsImage: Grain.image)
                 .resizable(resizingMode: .tile)
-                .opacity(palette.isDark ? 0.05 : 0.06)
+                .opacity(palette.isDark ? 0.035 : 0.04)
                 .blendMode(.overlay)
 
             // Края притушены, середина остаётся спокойной под карточками.
             RadialGradient(colors: [palette.background.opacity(0),
-                                    palette.background.opacity(palette.isDark ? 0.42 : 0.3)],
+                                    palette.background.opacity(reduceTransparency ? (palette.isDark ? 0.42 : 0.30) : (palette.isDark ? 0.34 : 0.26))],
                            center: UnitPoint(x: 0.6, y: 0.45),
                            startRadius: 180,
                            endRadius: 700)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .onChange(of: shouldAnimate, initial: true) { _, running in
+            motionClock.setRunning(running, at: ProcessInfo.processInfo.systemUptime)
+        }
+        .onDisappear {
+            motionClock.setRunning(false, at: ProcessInfo.processInfo.systemUptime)
+        }
     }
 
     private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
@@ -140,7 +187,10 @@ struct ObsidianBackground: View {
             case 2:  color = tones.third
             default: color = tones.main
             }
-            let alpha = palette.isDark ? min(1, ribbon.alpha * 1.45) : ribbon.alpha * 0.7
+            let multiplier: Double = reduceTransparency
+                ? (palette.isDark ? 1.15 : 0.60)
+                : (palette.isDark ? 1.48 : 0.76)
+            let alpha = min(1, ribbon.alpha * multiplier)
 
             // Единичный круг, растянутый в эллипс: радиальный градиент
             // растягивается вместе с ним и даёт мягкую ленту без размытия.

@@ -64,7 +64,7 @@ struct RoutingLogCard: View {
         }
         .padding(UI.s(16))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glass()
+        .glass(module: true)
     }
 
     private var emptyText: String {

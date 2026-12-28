@@ -4,11 +4,8 @@ import SwiftUI
 /// Палитра приложения. Экраны не знают конкретных цветов — только роли,
 /// поэтому смена темы не требует правок в разметке.
 ///
-/// Life VPN: цвета приглушённые, пастельные — пять светлых тем, мягкая
-/// тёмные и основная чёрная «Life night». Помимо ролей интерфейса палитра несёт
-/// три цвета пятен живого фона: фон переливается оттенками своей темы, и
-/// задавать их отдельно от палитры значило бы рассинхронизировать их при
-/// добавлении новой темы.
+/// Life VPN: две тёмные и две светлые палитры. Общие роли поверхности
+/// сохраняют геометрию интерфейса и позволяют менять только прозрачность.
 struct Palette: Identifiable, Hashable, Sendable {
     let id: String
     let nameRU: String
@@ -49,6 +46,15 @@ struct Palette: Identifiable, Hashable, Sendable {
     }
 
     var accent: Color { accentStart }
+    /// Brighter accent foreground on a dark glass surface. Holiday's
+    /// rich red remains the filled control color so white labels stay legible.
+    var accentText: Color { id == "holiday" ? Color(hex: 0xFF6A60) : accent }
+
+    // Preserve the established gradients in every other theme. Only the
+    // new red-accent seasonal theme needs an independent green connected end/glow.
+    var connectedAccentEnd: Color { id == "holiday" ? Color(hex: 0x46B77C) : accentEnd }
+    var connectedGlow: Color { id == "holiday" ? good : accentStart }
+
 
     /// Цвет текста и значков поверх акцентной заливки. Пастельным акцентам
     /// нужен тёмный текст, насыщенным (как у «Life») — белый: считаем по
@@ -61,10 +67,13 @@ struct Palette: Identifiable, Hashable, Sendable {
 
     /// Подложка стеклянных панелей: полупрозрачная, чтобы живой фон
     /// просвечивал сквозь размытие.
-    var glass: Color { isDark ? card.opacity(0.55) : Color.white.opacity(0.45) }
+    var glass: Color { isDark ? card.opacity(0.18) : Color.white.opacity(0.14) }
+
+    /// Opaque material for Reduce Transparency; no change to palette RGB.
+    var solidSurface: Color { isDark ? card : .white }
 
     /// Тонкая светлая кромка стекла.
-    var glassEdge: Color { isDark ? Color.white.opacity(0.09) : Color.white.opacity(0.75) }
+    var glassEdge: Color { Color.white.opacity(isDark ? 0.15 : 0.70) }
 
     /// Три сферы живого фона: главная — акцентом, две другие — контрастными
     /// соседями, чтобы объём читался и на почти чёрном.
@@ -73,10 +82,8 @@ struct Palette: Identifiable, Hashable, Sendable {
         case "panel":
             // Как у панели: только тёплое свечение, без холодных соседей.
             return (accentStart, Color(hex: 0x9A3412), Color(hex: 0x7C2D12))
-        case "lagoon":
-            return (accentStart, Color(hex: 0x5B47D6), Color(hex: 0x3BB8E6))
-        case "amethyst", "amber":
-            return (accentStart, Color(hex: 0xE5383B), Color(hex: 0x3BB8E6))
+        case "holiday":
+            return (blob1, blob2, blob3)
         default:
             return (accentStart, accentEnd, isDark ? Color(hex: 0x3BB8E6) : blob3)
         }
@@ -91,35 +98,6 @@ struct Palette: Identifiable, Hashable, Sendable {
 }
 
 extension Palette {
-    /// По умолчанию — нейтральная светлая тема: не «для мальчиков» и не
-    /// «для девочек».
-    static let sky = Palette(
-        id: "sky", nameRU: "Небо", nameEN: "Sky",
-        background: Color(hex: 0xF2F7FD), card: Color(hex: 0xFFFFFF, alpha: 0.70), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.50),
-        accentStart: Color(hex: 0x9AC7EC), accentEnd: Color(hex: 0xB7CBF2), idleRing: Color(hex: 0x414352, alpha: 0.20),
-        textPrimary: Color(hex: 0x43485A), textSecondary: Color(hex: 0x8F93A6),
-        good: Color(hex: 0x8FD9BE), warn: Color(hex: 0xF3C696), bad: Color(hex: 0xF3A3AE),
-        blob1: Color(hex: 0xD7E8FA), blob2: Color(hex: 0xDEE3FB), blob3: Color(hex: 0xDBF3E6),
-        isDark: false)
-
-    static let mint = Palette(
-        id: "mint", nameRU: "Мята", nameEN: "Mint",
-        background: Color(hex: 0xEFFAF4), card: Color(hex: 0xFFFFFF, alpha: 0.70), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.50),
-        accentStart: Color(hex: 0x8FD8BE), accentEnd: Color(hex: 0xAEE7CE), idleRing: Color(hex: 0x2F4740, alpha: 0.20),
-        textPrimary: Color(hex: 0x3A4A44), textSecondary: Color(hex: 0x8B9C94),
-        good: Color(hex: 0x8FD9BE), warn: Color(hex: 0xF3C696), bad: Color(hex: 0xF3A3AE),
-        blob1: Color(hex: 0xD6F1E2), blob2: Color(hex: 0xCFEBE0), blob3: Color(hex: 0xD9EEF8),
-        isDark: false)
-
-    static let lavender = Palette(
-        id: "lavender", nameRU: "Лаванда", nameEN: "Lavender",
-        background: Color(hex: 0xF5F1FC), card: Color(hex: 0xFFFFFF, alpha: 0.70), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.50),
-        accentStart: Color(hex: 0xBFA8EE), accentEnd: Color(hex: 0xD1C2F3), idleRing: Color(hex: 0x413C52, alpha: 0.20),
-        textPrimary: Color(hex: 0x48435A), textSecondary: Color(hex: 0x938EA6),
-        good: Color(hex: 0x8FD9BE), warn: Color(hex: 0xF3C696), bad: Color(hex: 0xF3A3AE),
-        blob1: Color(hex: 0xE6DEFB), blob2: Color(hex: 0xEEE1FA), blob3: Color(hex: 0xDDE7FB),
-        isDark: false)
-
     static let peach = Palette(
         id: "peach", nameRU: "Персик", nameEN: "Peach",
         background: Color(hex: 0xFDF5EC), card: Color(hex: 0xFFFFFF, alpha: 0.70), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.50),
@@ -159,38 +137,34 @@ extension Palette {
         blob1: Color(hex: 0x4A2310), blob2: Color(hex: 0x2E1608), blob3: Color(hex: 0x3A1C0C),
         isDark: true)
 
-    static let amethyst = Palette(
-        id: "amethyst", nameRU: "Аметист", nameEN: "Amethyst",
-        background: Color(hex: 0x09080F), card: Color(hex: 0x1A1824), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.10),
-        accentStart: Color(hex: 0x7C5CFF), accentEnd: Color(hex: 0xA48BFF), idleRing: Color(hex: 0xFFFFFF, alpha: 0.20),
-        textPrimary: Color(hex: 0xF4F4F7), textSecondary: Color(hex: 0x8E8E9C),
-        good: Color(hex: 0x4ADE9A), warn: Color(hex: 0xF5B451), bad: Color(hex: 0xFF6B6B),
-        blob1: Color(hex: 0x2A1A5E), blob2: Color(hex: 0x5A1230), blob3: Color(hex: 0x10283F),
+    // Seasonal color palette; the same clear-glass materials and controls.
+    // No seasonal illustrations or geometry.
+    static let holiday = Palette(
+        id: "holiday", nameRU: "Новый год", nameEN: "New Year",
+        background: Color(hex: 0x0B2D2E), card: Color(hex: 0x1B4132), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.15),
+        accentStart: Color(hex: 0xC62820), accentEnd: Color(hex: 0xD63220), idleRing: Color(hex: 0xFFFFFF, alpha: 0.20),
+        textPrimary: Color(hex: 0xFBF1DF), textSecondary: Color(hex: 0xC2D3C7),
+        good: Color(hex: 0x78E0B0), warn: Color(hex: 0xF4D591), bad: Color(hex: 0xFF8796),
+        blob1: Color(hex: 0x2D7654), blob2: Color(hex: 0x653025), blob3: Color(hex: 0xB38F5C),
         isDark: true)
 
-    static let lagoon = Palette(
-        id: "lagoon", nameRU: "Лагуна", nameEN: "Lagoon",
-        background: Color(hex: 0x060B0D), card: Color(hex: 0x141C20), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.10),
-        accentStart: Color(hex: 0x14B8A6), accentEnd: Color(hex: 0x3DDCC8), idleRing: Color(hex: 0xFFFFFF, alpha: 0.20),
-        textPrimary: Color(hex: 0xF2F6F7), textSecondary: Color(hex: 0x8A979C),
-        good: Color(hex: 0x4ADE9A), warn: Color(hex: 0xF5B451), bad: Color(hex: 0xFF6B6B),
-        blob1: Color(hex: 0x0E3B3A), blob2: Color(hex: 0x1D1554), blob3: Color(hex: 0x10283F),
-        isDark: true)
+    static let all: [Palette] = [.panel, .amoled, .peach, .rose, .holiday]
 
-    static let amber = Palette(
-        id: "amber", nameRU: "Янтарь", nameEN: "Amber",
-        background: Color(hex: 0x0B0906), card: Color(hex: 0x1E1A14), cardBorder: Color(hex: 0xFFFFFF, alpha: 0.10),
-        accentStart: Color(hex: 0xF59E0B), accentEnd: Color(hex: 0xFFC14D), idleRing: Color(hex: 0xFFFFFF, alpha: 0.20),
-        textPrimary: Color(hex: 0xF7F5F2), textSecondary: Color(hex: 0x9C9488),
-        good: Color(hex: 0x4ADE9A), warn: Color(hex: 0xF5B451), bad: Color(hex: 0xFF6B6B),
-        blob1: Color(hex: 0x4A2C08), blob2: Color(hex: 0x5A1230), blob3: Color(hex: 0x10283F),
-        isDark: true)
-
-    static let all: [Palette] = [.panel, .amoled, .amethyst, .lagoon, .amber,
-                                 .sky, .mint, .lavender, .peach, .rose]
+    /// Map retired saved IDs to an approved theme of the same brightness.
+    /// The four retained IDs, including the historic AMOLED identifier, stay intact.
+    static func migratedID(_ id: String) -> String {
+        switch id {
+        case "panel", "life", "amber": return panel.id
+        case "amoled", "night", "amethyst", "lagoon": return amoled.id
+        case "peach", "sky", "mint", "lavender": return peach.id
+        case "rose": return rose.id
+        case "holiday": return holiday.id
+        default: return panel.id
+        }
+    }
 
     static func named(_ id: String) -> Palette {
-        all.first { $0.id == id } ?? .panel
+        all.first { $0.id == migratedID(id) } ?? .panel
     }
 }
 

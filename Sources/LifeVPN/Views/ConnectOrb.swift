@@ -210,7 +210,7 @@ struct HeroConnectCard: View {
         .padding(.horizontal, UI.s(14))
         .padding(.vertical, UI.s(10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glass()
+        .glass(module: true)
     }
 
     private var isFailed: Bool { if case .failed = connection.state { return true }; return false }

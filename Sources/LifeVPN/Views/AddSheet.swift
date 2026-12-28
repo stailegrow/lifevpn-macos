@@ -44,7 +44,7 @@ struct AddSheet: View {
             if let result {
                 Label(result, systemImage: "checkmark.circle.fill")
                     .font(Typography.body(11))
-                    .foregroundStyle(palette.accent)
+                    .foregroundStyle(palette.accentText)
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")

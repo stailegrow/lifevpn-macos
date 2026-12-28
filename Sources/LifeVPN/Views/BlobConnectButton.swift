@@ -257,12 +257,12 @@ struct BlobConnectButton: View {
     private var haloColor: Color {
         if isFailed { return palette.bad }
         if isAmoledIdle { return Color(hex: 0x2A2A31) }
-        return palette.accentStart
+        return state.isConnected ? palette.connectedGlow : palette.accentStart
     }
 
     private var fillColors: [Color] {
         if isFailed { return [palette.bad, palette.bad] }
-        if state.isConnected { return [palette.good, palette.accentEnd] }
+        if state.isConnected { return [palette.good, palette.connectedAccentEnd] }
         if isAmoledIdle { return [Color(hex: 0x0D0D10), Color(hex: 0x000000)] }
         return [palette.accentStart, palette.accentEnd]
     }
@@ -271,7 +271,10 @@ struct BlobConnectButton: View {
     /// кнопки. На чёрной AMOLED-кнопке фон тоже чёрный, и его не было бы
     /// видно, поэтому там берём светлый цвет текста.
     private var glyphColor: Color {
-        isAmoledIdle ? palette.textPrimary : palette.background
+        if palette.id == "holiday" && !state.isConnected && !isFailed {
+            return palette.onAccent
+        }
+        return isAmoledIdle ? palette.textPrimary : palette.background
     }
 
     // MARK: - Часы

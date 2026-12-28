@@ -82,6 +82,7 @@ enum SelfCheck {
         MainActor.assumeIsolated { checkRoutingSettings() }
         checkPingStatistics()
         checkSecurityHardening()
+        checkCountryIndex()
 
         print("")
         if failures.isEmpty {
@@ -91,6 +92,59 @@ enum SelfCheck {
         print("Пройдено: \(passed), провалено: \(failures.count)")
         for failure in failures { print("  ✗ \(failure)") }
         exit(1)
+    }
+
+    // MARK: - Offline country labels and index
+    private static func checkCountryIndex() {
+        let data = Data(base64Encoded: "TEZDSQAAAAEAAAAEAAAAA8sspmmkspZ8oOKcLISwFkH8lK7YJaOnUcqUdk5NxtDJCAgIAAgICP9VUwkJCQAJCQn/Q0gKAAAACv///1VTwAACAMAAAv9KUCABDbgAAAAAAAAAAAAAAAAgAQ24AAAAAAAAAAAAAP//REUmBkcAAAAAAAAAAAAAAAAAJgZHAAAAAAAAAAAAAAD//1VTKgAUUAAAAAAAAAAAAAAAACoAFFAAAAAAAAAAAAAA//9HQg==")!
+        check("GeoIP synthetic ranges, inclusive endpoints, v4/v6/mapped, special ranges") {
+            guard let index = CountryIndex(data: data) else { throw Failure(message: "fixture rejected") }
+            let vectors: [(String,String?)] = [
+                ("8.8.8.0","US"),("8.8.8.255","US"),("8.8.9.0",nil),("9.9.9.1","CH"),
+                ("10.0.0.1",nil),("192.0.2.1",nil),("::ffff:8.8.8.8","US"),
+                ("2001:db8::1",nil),("2606:4700::1","US"),("2606:4700::ffff","US"),
+                ("2606:4700::1:0",nil),("2a00:1450::1","GB"),("fc00::1",nil),("::1",nil),
+                ("unresolved.example",nil),("100.64.0.1",nil),("224.0.0.1",nil),
+                ("3fff::1",nil),("2001::1",nil),("198.18.1.1",nil),("8.8.8.8\0bad",nil)]
+            for (ip, want) in vectors { try equal(index.lookup(ip),want,ip) }
+            try equal(index.unanimousCountry(["8.8.8.8","2606:4700::1"]),"US","same")
+            try equal(index.unanimousCountry(["8.8.8.8","9.9.9.9"]),nil,"mixed")
+            try equal(index.unanimousCountry(["8.8.8.8","10.0.0.1"]),nil,"private")
+            try equal(index.unanimousCountry([]),nil,"empty")
+        }
+        check("Country labels use exact localized names/flags, never initials") {
+            try equal(CountryLabel.iso.count,249,"ISO count")
+            let vectors: [(String,CountryLabel.Decision)] = [
+                ("Singapore #2",.code("SG")),("Сингапур",.code("SG")),("🇸🇬 Singapore",.code("SG")),
+                ("SG - Singapore 2",.code("SG")),("Netherlands",.code("NL")),("🇳🇱 Amsterdam",.code("NL")),
+                ("Fast node",.absent),("USSR",.absent),("NL / SG",.ambiguous),("🇳🇱 🇸🇬",.ambiguous),
+                ("Singapore / Germany",.ambiguous),("🇸🇬 Singapore via Netherlands",.code("SG"))]
+            for (label,want) in vectors { try equal(CountryLabel.decision(label),want,label) }
+            try equal(CountryLabel.decision("Netherlands", explicit: "SG"),.code("SG"),"explicit wins")
+            try equal(CountryLabel.flag("SG"),"🇸🇬","native flag")
+            try equal(CountryLabel.flag("ZZ"),nil,"invalid flag")
+        }
+        check("GeoIP fails closed on malformed length/version/hash/ISO/overlap") {
+            var variants=[Data(data.dropLast()), Data(data.prefix(5))]
+            var bad=data; bad[0]=0; variants.append(bad)
+            bad=data; bad[7]=2; variants.append(bad)
+            bad=data; bad[56]=90; bad[57]=90; variants.append(bad)
+            bad=data; bad.replaceSubrange(58..<62, with: data[48..<52]); variants.append(bad)
+            for variant in variants { try expect(CountryIndex(data: variant) == nil,"bad table accepted") }
+            try expect(CountryIndex(data: data, expectedDigest: "invalid") == nil,"hash accepted")
+        }
+        check("Bundled DB-IP country data validates exact digest and attribution") {
+            let start=ProcessInfo.processInfo.systemUptime
+            guard let index=CountryIndex.bundled() else { throw Failure(message: "bundled index missing or invalid") }
+            try expect(index.lookup("8.8.8.8") != nil,"public sample")
+            try expect(index.lookup("192.168.1.2") == nil,"private sample")
+            guard let attribution=Bundle.module.url(forResource: "COUNTRY-ATTRIBUTION", withExtension: "txt") else {
+                throw Failure(message: "DB-IP attribution missing")
+            }
+            let notice = try String(contentsOf: attribution,encoding:.utf8)
+            try expect(notice.contains("IP Geolocation by DB-IP"),"attribution")
+            print("Country index verified in",String(format:"%.3f s",ProcessInfo.processInfo.systemUptime-start))
+        }
     }
 
     // MARK: - Парсер ссылок
@@ -545,6 +599,56 @@ enum SelfCheck {
             try expect(bypass.routing.needsGeoAssets, "категории обхода РФ применены")
             try equal(bypass.routing.directDomains, manual, "сохранены исключения после возврата")
             try expect(!bypass.routing.bypassLAN, "возврат сохраняет выбор обхода LAN")
+        }
+
+        check("темы стекла: четыре основные и отдельная сезонная, прежний выбор мигрирует без сброса") {
+            try equal(Palette.all.map(\.id), ["panel", "amoled", "peach", "rose", "holiday"], "пять тем")
+            let cases = ["panel":"panel", "life":"panel", "amber":"panel", "amoled":"amoled",
+                         "night":"amoled", "amethyst":"amoled", "lagoon":"amoled", "peach":"peach",
+                         "sky":"peach", "mint":"peach", "lavender":"peach", "rose":"rose", "holiday":"holiday", "unknown":"panel"]
+            for (saved, expected) in cases {
+                try equal(Palette.named(saved).id, expected, "миграция " + saved)
+            }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let url = directory.appendingPathComponent("settings.json")
+            let prior = AppSettings(settingsURL: url)
+            prior.paletteID = "lavender"
+            prior.socksPort = 10918
+            prior.routing.directDomains = ["example.test"]
+            prior.backgroundAnimation = false
+            let migrated = AppSettings(settingsURL: url)
+            try equal(migrated.paletteID, "peach", "светлый legacy")
+            try equal(migrated.socksPort, 10918, "порт сохранён")
+            try equal(migrated.routing.directDomains, ["example.test"], "маршруты сохранены")
+            try expect(!migrated.backgroundAnimation, "настройка анимации сохранена")
+            let payload = try unwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], "сохранённые настройки")
+            try equal(payload["paletteID"] as? String, "peach", "legacy ID записан")
+            migrated.paletteID = "rose"
+            try equal(AppSettings(settingsURL: url).paletteID, "rose", "повтор не меняет выбор")
+            migrated.paletteID = "holiday"
+            try equal(AppSettings(settingsURL: url).paletteID, "holiday", "сезонный выбор сохраняется")
+            // Existing palette roles must remain identical.
+            for old in Palette.all.dropLast() {
+                try equal(old.connectedAccentEnd, old.accentEnd, "прежний градиент " + old.id)
+                try equal(old.connectedGlow, old.accentStart, "прежний ореол " + old.id)
+            }
+            try equal(Palette.holiday.connectedGlow, Palette.holiday.good, "зелёный ореол")
+            try expect(Palette.holiday.connectedAccentEnd != Palette.holiday.accentEnd, "клюквенный акцент не попадает в connected")
+
+        }
+
+        check("живой фон: 1.25×, пауза и возобновление без скачков") {
+            var clock = BackgroundMotionClock()
+            try equal(clock.time(at: 100), 0, "не запущен")
+            clock.setRunning(true, at: 100)
+            try equal(clock.time(at: 104), 5, "25 процентов быстрее")
+            clock.setRunning(false, at: 104)
+            try equal(clock.time(at: 120), 5, "пауза сохраняет фазу")
+            clock.setRunning(true, at: 120)
+            try equal(clock.time(at: 120), 5, "возобновление без скачка")
+            try equal(clock.time(at: 124), 10, "движение продолжилось")
         }
 
         check("неверный CIDR не становится доменным исключением") {

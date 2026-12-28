@@ -36,6 +36,10 @@ cp "${BIN_PATH}/${PRODUCT}" "${APP_DIR}/Contents/MacOS/${APP_NAME}"
 
 RES_BUNDLE="${BIN_PATH}/${PRODUCT}_${PRODUCT}.bundle"
 [ -d "${RES_BUNDLE}" ] && cp -R "${RES_BUNDLE}" "${APP_DIR}/Contents/Resources/"
+# Validate the actual distributed country data before signing the bundle.
+COUNTRY_RES="${APP_DIR}/Contents/Resources/${PRODUCT}_${PRODUCT}.bundle/Contents/Resources"
+test -f "${COUNTRY_RES}/COUNTRY-ATTRIBUTION.txt"
+echo "0a59266fff0ef3289ff8463662b853a7aac2a7e4c18ea372886095040a5bd4a0  ${COUNTRY_RES}/country-v1.bin" | shasum -a 256 -c -
 
 # Иконки может не быть после свежего клона — собираем из мастер-картинки.
 if [ ! -f "${ROOT}/Resources/AppIcon.icns" ] && [ -f "${ROOT}/Resources/AppIcon-master.png" ]; then

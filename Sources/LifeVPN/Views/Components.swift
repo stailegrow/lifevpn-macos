@@ -17,7 +17,7 @@ struct Card<Content: View>: View {
         }
         .padding(UI.s(16))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glass()
+        .glass(module: true)
     }
 }
 
@@ -131,7 +131,7 @@ struct ServerRow: View {
 
     var body: some View {
         HStack(spacing: UI.s(8)) {
-            CodeBadge(name: server.displayName, isHighlighted: isSelected || isActive)
+            CodeBadge(server: server, isHighlighted: isSelected || isActive)
 
             VStack(alignment: .leading, spacing: UI.s(2)) {
                 Text(ServerRow.title(of: server.displayName))
@@ -154,7 +154,7 @@ struct ServerRow: View {
                 if isActive {
                     Text(L.t("активен", "active"))
                         .font(Typography.label(9))
-                        .foregroundStyle(palette.accent)
+                        .foregroundStyle(palette.accentText)
                 }
             }
         }
@@ -187,60 +187,64 @@ struct ServerRow: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Флаг из имени уезжает в отдельный значок — в заголовке он лишний.
-    ///
-    /// Определяем его не по свойствам эмодзи: флаг составлен из региональных
-    /// индикаторов, и проверка isEmojiPresentation на них не срабатывает.
-    /// Надёжнее считать флагом всё нечитаемое, что стоит перед первой буквой.
+    /// Remove only real leading country flag glyphs from the rendered title;
+    /// the original server name and identity are left untouched.
     static func title(of name: String) -> String {
-        let rest = name.drop { !$0.isLetter && !$0.isNumber }
-        let trimmed = rest.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? name : trimmed
-    }
-
-    static func flag(of name: String) -> String? {
-        var flag = ""
-        for character in name {
-            if character.isLetter || character.isNumber { break }
-            if character.isWhitespace {
-                if flag.isEmpty { continue }
-                break
-            }
-            flag.append(character)
-        }
-        return flag.isEmpty ? nil : flag
-    }
-
-    /// Двухбуквенный код страны: из флага (региональные индикаторы — это
-    /// буквы A–Z, сдвинутые в отдельный блок Юникода), а без флага — первые
-    /// буквы названия.
-    static func countryCode(of name: String) -> String {
-        if let flag = flag(of: name) {
-            let letters = flag.unicodeScalars.compactMap { scalar -> Character? in
-                guard (0x1F1E6...0x1F1FF).contains(scalar.value),
-                      let ascii = Unicode.Scalar(scalar.value - 0x1F1E6 + 65) else { return nil }
-                return Character(ascii)
-            }
-            if letters.count == 2 { return String(letters) }
-        }
-        let title = title(of: name).filter { $0.isLetter }
-        return String(title.prefix(2)).uppercased()
+        let rest = name.drop(while: { $0.isWhitespace || CountryLabel.flagCode($0) != nil })
+        return rest.isEmpty ? name : String(rest)
     }
 }
 
-/// Квадратик с кодом страны вместо флага: эмодзи-флаги на тёмном стекле
-/// выглядят пёстро, буквы — спокойно и одинаково на любой системе.
-struct CodeBadge: View {
+/// Native regional indicator emoji (never an arbitrary inferred initial).
+/// Keep the same slot and expose whether a label or approximate GeoIP was used.
+struct CountryFlagIcon: View {
     @Environment(\.palette) private var palette
-    let name: String
-    let isHighlighted: Bool
-    var size: CGFloat = UI.s(25)
+    let server: ProxyConfig?
+    let size: CGFloat
+    @State private var resolved: CountryInfo?
+    @State private var resolvedKey: Key?
+    struct Key: Hashable { let name: String; let address: String }
+    private var key: Key { Key(name: server?.name ?? "", address: server?.address ?? "") }
+    private var current: CountryInfo? { resolvedKey == key ? resolved : nil }
 
     var body: some View {
-        Text(ServerRow.countryCode(of: name))
-            .font(.system(size: size * 0.37, weight: .heavy))
-            .foregroundStyle(palette.textPrimary)
-            .frame(width: size, height: size)
+        Group {
+            if let info = current, let flag = CountryLabel.flag(info.code) {
+                Text(flag).font(.system(size: size * 0.70))
+            } else {
+                Image(systemName: "globe").font(.system(size: size * 0.49, weight: .semibold))
+                    .foregroundStyle(palette.textSecondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel(description)
+        .help(description)
+        .task(id: key) {
+            let request = key
+            let info = await CountryLookup.shared.lookup(label: request.name, address: request.address)
+            guard !Task.isCancelled else { return }
+            resolved = info
+            resolvedKey = request
+        }
+    }
+
+    private var description: String {
+        guard let info = current else { return L.t("Страна неизвестна", "Country unknown") }
+        let locale = Locale(identifier: L.t("ru", "en"))
+        let name = locale.localizedString(forRegionCode: info.code) ?? info.code
+        return info.fromLabel
+            ? L.t("\(name) · по названию узла", "\(name) · from node label")
+            : L.t("\(name) · примерная страна IP, не точка выхода", "\(name) · approximate IP country, not exit location")
+    }
+}
+
+struct CodeBadge: View {
+    @Environment(\.palette) private var palette
+    let server: ProxyConfig
+    let isHighlighted: Bool
+    var size: CGFloat = UI.s(25)
+    var body: some View {
+        CountryFlagIcon(server: server, size: size)
             .background(
                 RoundedRectangle(cornerRadius: size * 0.33, style: .continuous)
                     .fill(isHighlighted ? palette.accent.opacity(0.28) : palette.hoverFill)
@@ -385,7 +389,7 @@ struct SpeedCard: View {
         }
         .padding(UI.s(16))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .glass()
+        .glass(module: true)
     }
 
     private var detail: String {

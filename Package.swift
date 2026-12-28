@@ -14,7 +14,9 @@ let package = Package(
             name: "LifeVPN",
             path: "Sources/LifeVPN",
             resources: [
-                .copy("Resources/xray")
+                .copy("Resources/xray"),
+                .copy("Resources/country-v1.bin"),
+                .copy("Resources/COUNTRY-ATTRIBUTION.txt")
             ]
         )
     ]

@@ -50,7 +50,7 @@ struct HomeTab: View {
             HStack(alignment: .center, spacing: UI.s(10)) {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.system(size: UI.s(16), weight: .semibold))
-                    .foregroundStyle(palette.accentStart)
+                    .foregroundStyle(palette.accentText)
                 VStack(alignment: .leading, spacing: UI.s(2)) {
                     Text(L.t("Необходимо обновить приложение", "Please update the app"))
                         .font(Typography.label(12))
@@ -178,7 +178,7 @@ struct HomeTab: View {
         }
         .padding(UI.s(16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glass()
+        .glass(module: true)
     }
 
     private var emptyState: some View {

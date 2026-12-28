@@ -64,7 +64,7 @@ struct Sidebar: View {
         .padding(.bottom, UI.s(12))
         .frame(width: Self.width(collapsed: isCollapsed))
         .frame(maxHeight: .infinity, alignment: .top)
-        .glass(radius: UI.s(24), elevated: true)
+        .glass(radius: UI.s(24), elevated: true, module: true)
         .background(shortcut)
     }
 
@@ -120,11 +120,8 @@ struct Sidebar: View {
         let server = store.selected
         return HStack(spacing: UI.s(7)) {
             ZStack(alignment: .bottomTrailing) {
-                Text(server.map { ServerRow.countryCode(of: $0.displayName) } ?? "—")
-                    .font(.system(size: UI.t(10.5), weight: .heavy))
-                    .foregroundStyle(palette.onAccent)
-                    .frame(width: UI.s(32), height: UI.s(32))
-                    .background(palette.accentGradient, in: Circle())
+                CountryFlagIcon(server: server, size: UI.s(32))
+                    .background(palette.rowFill, in: Circle())
                 Circle()
                     .fill(statusColor)
                     .frame(width: UI.s(10), height: UI.s(10))
@@ -413,7 +410,7 @@ private struct UpdateCard: View {
             Button { Task { await updater.install() } } label: {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.system(size: UI.s(18), weight: .semibold))
-                    .foregroundStyle(palette.accent)
+                    .foregroundStyle(palette.accentText)
                     .frame(maxWidth: .infinity)
                     .frame(height: UI.s(36))
                     .background(palette.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: UI.s(12), style: .continuous))
@@ -426,7 +423,7 @@ private struct UpdateCard: View {
                 HStack(spacing: UI.s(8)) {
                     Image(systemName: "sparkles")
                         .font(.system(size: UI.s(12), weight: .bold))
-                        .foregroundStyle(palette.accent)
+                        .foregroundStyle(palette.accentText)
                     Text(title)
                         .font(Typography.heading(12))
                         .foregroundStyle(palette.textPrimary)
