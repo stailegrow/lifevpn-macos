@@ -26,10 +26,12 @@ struct RoutingLogCard: View {
                         .foregroundStyle(palette.textPrimary)
                         .padding(.horizontal, UI.s(11))
                         .padding(.vertical, UI.s(6))
-                        .background(palette.hoverFill, in: Capsule())
+                        .background {
+                            Capsule().fill(palette.hoverFill).buttonRelief(Capsule())
+                        }
                         .overlay(Capsule().strokeBorder(palette.glassEdge, lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DimensionalPressStyle())
                 .focusEffectDisabled()
                 .disabled(log.entries.isEmpty)
                 .opacity(log.entries.isEmpty ? 0.45 : 1)

@@ -104,13 +104,16 @@ struct RoutingTab: View {
                         }
                         .padding(.horizontal, UI.s(11))
                         .frame(height: UI.s(60))
-                        .background(isOn ? palette.accent.opacity(0.12) : palette.rowFill,
-                                    in: RoundedRectangle(cornerRadius: UI.s(14), style: .continuous))
+                        .background {
+                            let shape = RoundedRectangle(cornerRadius: UI.s(14), style: .continuous)
+                            shape.fill(isOn ? palette.accent.opacity(0.12) : palette.rowFill)
+                                .buttonRelief(shape, colored:isOn)
+                        }
                         .overlay(RoundedRectangle(cornerRadius: UI.s(14), style: .continuous)
                             .strokeBorder(isOn ? palette.accent.opacity(0.45) : palette.glassEdge.opacity(0.5), lineWidth: 1))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(DimensionalPressStyle())
                     .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }

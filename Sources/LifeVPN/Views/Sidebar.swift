@@ -498,8 +498,7 @@ private struct UpdateCard: View {
             .padding(UI.s(11))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: UI.s(14), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: UI.s(14), style: .continuous)
-                .strokeBorder(palette.accent.opacity(0.4), lineWidth: 1))
+            .glass(radius: UI.s(14), module: true)
         }
     }
 

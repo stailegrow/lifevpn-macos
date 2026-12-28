@@ -616,7 +616,7 @@ enum SelfCheck {
             defer { try? FileManager.default.removeItem(at: directory) }
             let url = directory.appendingPathComponent("settings.json")
             let settings = AppSettings(settingsURL: url)
-            try equal(settings.paletteID, Palette.panel.id, "новая тема по умолчанию")
+            try equal(settings.paletteID, Palette.holiday.id, "новая тема по умолчанию")
             try equal(Palette.all.first?.id, Palette.panel.id, "первая тема")
             settings.paletteID = Palette.amoled.id
             let manual = ["mail.example.ru", "*.example.ru", "192.0.2.0/24", "2001:db8::/32"]
@@ -674,6 +674,41 @@ enum SelfCheck {
             try equal(Palette.holiday.connectedGlow, Palette.holiday.good, "зелёный ореол")
             try expect(Palette.holiday.connectedAccentEnd != Palette.holiday.accentEnd, "клюквенный акцент не попадает в connected")
 
+        }
+
+        check("3.3.1 holiday default applies once for fresh and upgraded profiles") {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let url = directory.appendingPathComponent("settings.json")
+            let fresh = AppSettings(settingsURL: url)
+            try equal(fresh.paletteID, "holiday", "fresh holiday default")
+            try expect(fresh.preHoliday331PaletteID == nil, "fresh profile has no previous palette")
+            fresh.paletteID = "rose"
+            try equal(AppSettings(settingsURL: url).paletteID, "rose", "manual selection survives relaunch")
+            fresh.paletteID = "amoled"
+            fresh.socksPort = 10919
+            fresh.httpPort = 10920
+            fresh.routing.directDomains = ["example.test"]
+            fresh.backgroundAnimation = false
+            fresh.pingOnLaunch = false
+            var old = try unwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String:Any], "payload")
+            old.removeValue(forKey: "holiday331Applied")
+            old.removeValue(forKey: "preHoliday331PaletteID")
+            try Paths.writePrivate(JSONSerialization.data(withJSONObject: old),to:url)
+            let upgraded = AppSettings(settingsURL: url)
+            try equal(upgraded.paletteID,"holiday","upgraded holiday default")
+            try equal(upgraded.preHoliday331PaletteID,"amoled","previous palette retained")
+            try equal(upgraded.socksPort,10919,"port retained")
+            try equal(upgraded.httpPort,10920,"HTTP port retained")
+            try equal(upgraded.routing.directDomains,["example.test"],"routing retained")
+            try expect(!upgraded.backgroundAnimation && !upgraded.pingOnLaunch,"preferences retained")
+            let persisted=try unwrap(JSONSerialization.jsonObject(with:Data(contentsOf:url)) as? [String:Any],"persisted")
+            try equal(persisted["holiday331Applied"] as? Bool,true,"marker saved")
+            upgraded.paletteID = "peach"
+            let relaunched = AppSettings(settingsURL:url)
+            try equal(relaunched.paletteID,"peach","never forces again")
+            try equal(relaunched.preHoliday331PaletteID,"amoled","previous selection still retained")
         }
 
         check("живой фон: 1.25×, пауза и возобновление без скачков") {

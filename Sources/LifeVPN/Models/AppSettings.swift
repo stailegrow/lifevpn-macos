@@ -35,6 +35,10 @@ final class AppSettings: ObservableObject {
         var obsidianApplied: Bool?
         /// Прежние версии читают этот флаг при откате приложения.
         var lifeNightApplied: Bool?
+        /// Seasonal 3.3.1 migration runs once, independently of older theme flags.
+        var holiday331Applied: Bool?
+        /// Retain the actual previous known palette for future seasonal rollback.
+        var preHoliday331PaletteID: String?
         // Необязательное поле: старый файл настроек без языка должен
         // читаться, а не сбрасывать всё остальное к умолчаниям.
         var language: Lang?
@@ -52,13 +56,22 @@ final class AppSettings: ObservableObject {
 
     private var isLoading = true
     private let settingsURL: URL
+    private var holiday331Applied = false
+    private(set) var preHoliday331PaletteID: String?
 
     init(settingsURL: URL = Paths.settings) {
         self.settingsURL = settingsURL
-        let payload = (try? Data(contentsOf: settingsURL))
-            .flatMap { try? JSONDecoder().decode(Payload.self, from: $0) } ?? Payload()
-
-        paletteID = Palette.migratedID(payload.paletteID)
+        let savedPayload = (try? Data(contentsOf: settingsURL))
+            .flatMap { try? JSONDecoder().decode(Payload.self, from: $0) }
+        let payload = savedPayload ?? Payload()
+        let previous = Palette.migratedID(payload.paletteID)
+        let applyHoliday = payload.holiday331Applied != true
+        holiday331Applied = true
+        preHoliday331PaletteID = payload.preHoliday331PaletteID
+        if applyHoliday, savedPayload != nil, previous != Palette.holiday.id {
+            preHoliday331PaletteID = previous
+        }
+        paletteID = applyHoliday ? Palette.holiday.id : previous
         language = payload.language ?? .system
         socksPort = payload.socksPort
         httpPort = payload.httpPort
@@ -78,9 +91,10 @@ final class AppSettings: ObservableObject {
             routing = payload.routing
         }
         isLoading = false
-        // Migrate only the retired theme; all remaining payload settings
-        // including routing, language and ports were loaded above.
-        if paletteID != payload.paletteID { save() }
+        // One-time seasonal default; persist the marker even for a fresh
+        // installation (or if the saved theme already happens to be Holiday).
+        // Existing routing, language, ports and other choices remain untouched.
+        if applyHoliday || paletteID != payload.paletteID { save() }
 
         // Только когда объект собран целиком: до этого обращаться к
         // собственным свойствам нельзя.
@@ -92,6 +106,8 @@ final class AppSettings: ObservableObject {
         let payload = Payload(paletteID: paletteID,
                               obsidianApplied: true,
                               lifeNightApplied: true,
+                              holiday331Applied: holiday331Applied,
+                              preHoliday331PaletteID: preHoliday331PaletteID,
                               language: language,
                               socksPort: socksPort,
                               httpPort: httpPort,

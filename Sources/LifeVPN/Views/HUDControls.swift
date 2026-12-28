@@ -46,6 +46,7 @@ struct SheetChrome<Content: View, Footer: View>: View {
                 .padding(.vertical, UI.s(12))
         }
         .frame(width: width)
+        .glass(radius: UI.s(22), module: true)
         .background(palette.background)
     }
 }
@@ -68,16 +69,17 @@ struct HUDSegmented<Value: Hashable>: View {
                     Text(option.title)
                         .font(Typography.heading(11))
                         .tracking(0.6)
-                        .foregroundStyle(isActive ? palette.accentText : palette.textSecondary)
+                        .foregroundStyle(isActive ? (palette.isDark ? palette.accentText : palette.textPrimary) : palette.textSecondary)
                         .padding(.horizontal, UI.s(14))
                         .padding(.vertical, UI.s(7))
-                        .background(
-                            CutRect(cut: UI.s(13))
-                                .fill(isActive ? palette.accent.opacity(0.22) : palette.rowFill)
-                        )
+                        .background {
+                            let shape = CutRect(cut: UI.s(13))
+                            shape.fill(isActive ? palette.accent.opacity(0.22) : palette.rowFill)
+                                .buttonRelief(shape, colored: isActive)
+                        }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DimensionalPressStyle())
             }
             Spacer(minLength: 0)
         }
@@ -139,6 +141,8 @@ struct HUDMenuItem: Identifiable {
 
 struct HUDMenuPanel: View {
     @Environment(\.palette) private var palette
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let items: [HUDMenuItem]
 
     @State private var hovered: HUDMenuItem.ID?
@@ -157,11 +161,32 @@ struct HUDMenuPanel: View {
         }
         .padding(UI.s(7))
         .frame(width: 250)
-        .background(palette.background, in: shape)
-        // Обрезка обязательна: без неё прямые углы подсветки строки
-        // вылезают за срезанные углы панели.
+        .background {
+            shape.fill(reduceTransparency ? palette.solidSurface : palette.background)
+            if !reduceTransparency {
+                shape.fill(LinearGradient(stops: [
+                    .init(color: .white.opacity(palette.isDark ? 0.045 : 0.11), location: 0),
+                    .init(color: .clear, location: 0.36),
+                    .init(color: .clear, location: 0.67),
+                    .init(color: .black.opacity(palette.isDark ? 0.07 : 0.045), location: 1)
+                ], startPoint: .top, endPoint: .bottom))
+            }
+        }
         .clipShape(shape)
-        .shadow(color: .black.opacity(0.20), radius: 16, y: 6)
+        .overlay {
+            CutRect(cut: max(0,shape.cut - 0.85), corners: shape.corners)
+                .stroke(palette.isDark ? Color.white.opacity(contrast == .increased ? 0.52 : 0.29) : Color.white.opacity(0.90), lineWidth: 1.7)
+                .padding(0.85)
+                .allowsHitTesting(false)
+            CutRect(cut: max(0,shape.cut - 3.55), corners: shape.corners)
+                .stroke(LinearGradient(colors: palette.isDark
+                    ? [.white.opacity(0.28), .white.opacity(0.11), .white.opacity(0.065)]
+                    : [.white.opacity(0.94), palette.textPrimary.opacity(0.08), palette.textPrimary.opacity(contrast == .increased ? 0.24 : 0.16)],
+                    startPoint:.top,endPoint:.bottom), lineWidth:0.8)
+                .padding(3.55)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(palette.isDark ? 0.29 : 0.13), radius: 9, y: 4)
         // Иначе macOS рисует поверх первой строки синее кольцо фокуса,
         // которое к нашему оформлению отношения не имеет.
         .focusEffectDisabled()
@@ -218,8 +243,10 @@ struct DangerButtonStyle: ButtonStyle {
             .foregroundStyle(Color.white.opacity(0.95))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(palette.bad,
-                        in: CutRect(cut: 6, corners: [.topLeading, .bottomTrailing]))
+            .background {
+                let shape = CutRect(cut: 6, corners: [.topLeading, .bottomTrailing])
+                shape.fill(palette.bad).buttonRelief(shape, colored:true, pressed:configuration.isPressed)
+            }
             .overlay(
                 CutRect(cut: 6, corners: [.topLeading, .bottomTrailing])
                     .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
