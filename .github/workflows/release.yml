@@ -17,9 +17,9 @@ permissions:
 
 jobs:
   release:
-    # Standard free Apple Silicon hosted runner; same disposable smoke gate,
-    # after repeated unassigned macos-15 queue timeouts.
-    runs-on: macos-26
+    # Standard free Intel hosted runner: same Xcode, disposable TUN smoke,
+    # universal build and signature gates; arm64 hosted capacity timed out.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
