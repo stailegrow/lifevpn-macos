@@ -16,7 +16,9 @@ let package = Package(
             resources: [
                 .copy("Resources/xray"),
                 .copy("Resources/country-v1.bin"),
-                .copy("Resources/COUNTRY-ATTRIBUTION.txt")
+                .copy("Resources/COUNTRY-ATTRIBUTION.txt"),
+                .copy("Resources/holiday-tree.png"),
+                .copy("Resources/holiday-tree-lights.json")
             ]
         )
     ]

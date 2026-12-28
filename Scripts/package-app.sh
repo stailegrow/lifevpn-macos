@@ -40,6 +40,8 @@ RES_BUNDLE="${BIN_PATH}/${PRODUCT}_${PRODUCT}.bundle"
 COUNTRY_RES="${APP_DIR}/Contents/Resources/${PRODUCT}_${PRODUCT}.bundle/Contents/Resources"
 test -f "${COUNTRY_RES}/COUNTRY-ATTRIBUTION.txt"
 echo "0a59266fff0ef3289ff8463662b853a7aac2a7e4c18ea372886095040a5bd4a0  ${COUNTRY_RES}/country-v1.bin" | shasum -a 256 -c -
+echo "b9566d413ab33c83eac96caecca8c6b7907fcf70422681ffedac487635b2f470  ${COUNTRY_RES}/holiday-tree.png" | shasum -a 256 -c -
+echo "1fd989be56576bb49d9417fbfb98c108fbe1624a851987a9dcab611253f9ca29  ${COUNTRY_RES}/holiday-tree-lights.json" | shasum -a 256 -c -
 
 # Иконки может не быть после свежего клона — собираем из мастер-картинки.
 if [ ! -f "${ROOT}/Resources/AppIcon.icns" ] && [ -f "${ROOT}/Resources/AppIcon-master.png" ]; then

@@ -13,6 +13,8 @@ struct Sidebar: View {
     @EnvironmentObject private var connection: ConnectionManager
     @EnvironmentObject private var store: ServerStore
     @EnvironmentObject private var updater: Updater
+    @EnvironmentObject private var settings: AppSettings
+    @State private var holidayMenuHeight: CGFloat = 0
 
     @Binding var tab: Tab
     @Binding var isCollapsed: Bool
@@ -50,6 +52,33 @@ struct Sidebar: View {
                             NSApp.terminate(nil)
                         }
                     }
+                }
+                .background {
+                    if palette.id == "holiday" {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: HolidayMenuHeightKey.self, value: proxy.size.height)
+                        }
+                    }
+                }
+            }
+            .onPreferenceChange(HolidayMenuHeightKey.self) { height in
+                holidayMenuHeight = height
+            }
+            .overlay {
+                if palette.id == "holiday" && !isCollapsed && holidayMenuHeight > 0 {
+                    GeometryReader { proxy in
+                        if let size = HolidayTreeDecoration.fit(
+                            width: proxy.size.width,
+                            availableHeight: proxy.size.height - holidayMenuHeight
+                        ) {
+                            HolidayTreeDecoration(isAnimated: settings.backgroundAnimation)
+                                .frame(width: size.width, height: size.height)
+                                .padding(.bottom, 3)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
 

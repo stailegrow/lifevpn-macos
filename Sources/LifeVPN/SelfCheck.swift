@@ -83,6 +83,8 @@ enum SelfCheck {
         checkPingStatistics()
         checkSecurityHardening()
         checkCountryIndex()
+        checkHolidaySnow()
+        MainActor.assumeIsolated { checkHolidayTreeFit() }
 
         print("")
         if failures.isEmpty {
@@ -92,6 +94,41 @@ enum SelfCheck {
         print("Пройдено: \(passed), провалено: \(failures.count)")
         for failure in failures { print("  ✗ \(failure)") }
         exit(1)
+    }
+
+    @MainActor private static func checkHolidayTreeFit() {
+        check("Holiday tree only fits in measured free sidebar area") {
+            try expect(HolidayTreeDecoration.fit(width: 60, availableHeight: 140) == nil,"collapsed")
+            try expect(HolidayTreeDecoration.fit(width: 160, availableHeight: 65) == nil,"short")
+            guard let size = HolidayTreeDecoration.fit(width: 160, availableHeight: 146) else {
+                throw Failure(message: "tree should fit")
+            }
+            try expect(size.width <= 116 && size.height <= 126 && size.height + 10 <= 146,"bounds")
+            try equal(HolidayTreeDecoration.lightCount,12,"11 lights + star")
+            guard let url = Bundle.module.url(forResource:"holiday-tree",withExtension:"png") else {
+                throw Failure(message:"tree PNG missing")
+            }
+            let bytes=try Data(contentsOf:url)
+            let hash=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
+            try equal(hash,"b9566d413ab33c83eac96caecca8c6b7907fcf70422681ffedac487635b2f470","shared art exact")
+        }
+    }
+
+    private static func checkHolidaySnow() {
+        check("Snow field is deterministic, sparse, bounded, and still at a frozen phase") {
+            let size = CGSize(width: 620, height: 600)
+            let first = HolidaySnow.particles(in: size, phase: 0, animated: true)
+            let next = HolidaySnow.particles(in: size, phase: 3, animated: true)
+            let staticA = HolidaySnow.particles(in: size, phase: 0, animated: false)
+            let staticB = HolidaySnow.particles(in: size, phase: 0, animated: false)
+            try equal(first.count,42,"desktop count")
+            try equal(HolidaySnow.count(in: CGSize(width: 390,height: 800)),35,"phone count")
+            try equal(HolidaySnow.count(in: .zero),0,"empty canvas")
+            try expect(zip(first,next).allSatisfy { $0.center != $1.center },"motion")
+            try expect(zip(staticA,staticB).allSatisfy { $0.center == $1.center && $0.alpha == $1.alpha },"frozen")
+            try expect(first.allSatisfy { (0.20...0.45).contains($0.alpha) && (2.5...5.4).contains($0.radius) },"subtle limits")
+            try expect(zip(first,staticA).allSatisfy { $0.alpha > $1.alpha },"static softer")
+        }
     }
 
     // MARK: - Offline country labels and index

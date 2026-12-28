@@ -264,6 +264,10 @@ struct ObsidianBackground: View {
                                      .init(color: color.opacity(0), location: 1)]),
                     center: .zero, startRadius: 0, endRadius: 1))
         }
+        // Seasonal-only, drawn behind every module using the existing phase.
+        if palette.id == "holiday" && !reduceTransparency {
+            HolidaySnow.draw(in: &context, size: size, phase: time, animated: shouldAnimate)
+        }
     }
 }
 

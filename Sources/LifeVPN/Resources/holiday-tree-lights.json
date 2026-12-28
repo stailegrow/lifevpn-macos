@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "asset": "holiday-tree.png",
+  "width": 512,
+  "height": 738,
+  "sha256": "b9566d413ab33c83eac96caecca8c6b7907fcf70422681ffedac487635b2f470",
+  "originalSha256": "5b1fecc0415fe4e310e3a50e1567367ae81df59e954328eac50e93a51a36aad1",
+  "sourceSize": [
+    1254,
+    1254
+  ],
+  "cropOriginalPixels": [
+    197,
+    9,
+    1054,
+    1245
+  ],
+  "coordinates": "top-left origin; x fraction of displayed fitted asset width, y fraction of fitted asset height; radiusWidth fraction of fitted width",
+  "lights": [
+    {
+      "id": 1,
+      "x": 0.44955,
+      "y": 0.20037,
+      "color": "#FFE291",
+      "radiusWidth": 0.034,
+      "phase": 0.0
+    },
+    {
+      "id": 2,
+      "x": 0.50513,
+      "y": 0.27515,
+      "color": "#FF6970",
+      "radiusWidth": 0.034,
+      "phase": 0.618
+    },
+    {
+      "id": 3,
+      "x": 0.59239,
+      "y": 0.34946,
+      "color": "#FFE291",
+      "radiusWidth": 0.034,
+      "phase": 0.2361
+    },
+    {
+      "id": 4,
+      "x": 0.33923,
+      "y": 0.41745,
+      "color": "#FF6970",
+      "radiusWidth": 0.034,
+      "phase": 0.8541
+    },
+    {
+      "id": 5,
+      "x": 0.44163,
+      "y": 0.4808,
+      "color": "#FFE291",
+      "radiusWidth": 0.034,
+      "phase": 0.4721
+    },
+    {
+      "id": 6,
+      "x": 0.61003,
+      "y": 0.52426,
+      "color": "#FF6970",
+      "radiusWidth": 0.034,
+      "phase": 0.0902
+    },
+    {
+      "id": 7,
+      "x": 0.66963,
+      "y": 0.60773,
+      "color": "#FFE291",
+      "radiusWidth": 0.034,
+      "phase": 0.7082
+    },
+    {
+      "id": 8,
+      "x": 0.4027,
+      "y": 0.65348,
+      "color": "#FF6970",
+      "radiusWidth": 0.034,
+      "phase": 0.3262
+    },
+    {
+      "id": 9,
+      "x": 0.20789,
+      "y": 0.68684,
+      "color": "#FFE291",
+      "radiusWidth": 0.034,
+      "phase": 0.9443
+    },
+    {
+      "id": 10,
+      "x": 0.50122,
+      "y": 0.75932,
+      "color": "#FFE291",
+      "radiusWidth": 0.034,
+      "phase": 0.5623
+    },
+    {
+      "id": 11,
+      "x": 0.67284,
+      "y": 0.78898,
+      "color": "#FF6970",
+      "radiusWidth": 0.034,
+      "phase": 0.1803
+    }
+  ],
+  "star": {
+    "x": 0.50175,
+    "y": 0.07039,
+    "color": "#FFDF86",
+    "radiusWidth": 0.075,
+    "phase": 0.1
+  },
+  "animation": {
+    "periodSeconds": 3.4,
+    "opacityMin": 0.0,
+    "opacityMax": 0.42,
+    "starOpacityMax": 0.34,
+    "reducedMotion": "static PNG, no overlay animation",
+    "notes": "Separate additive glow overlays clipped to decorative region, pointer-events none, suspend when offscreen/background. Keep permanent visible glow from original art. Animate opacity only; never move, rotate, resize or strobe the tree."
+  }
+}
