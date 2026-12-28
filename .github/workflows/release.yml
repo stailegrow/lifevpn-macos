@@ -17,7 +17,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    # Standard free Apple Silicon hosted runner; same disposable smoke gate,
+    # after repeated unassigned macos-15 queue timeouts.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
@@ -39,7 +41,13 @@ jobs:
       - name: Свежий Xcode
         if: steps.check.outputs.exists == 'false'
         run: |
-          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          if [ "${{ steps.v.outputs.version }}" = "3.3.1" ]; then
+            # Same Xcode/Swift toolchain as the verified 3.3.0 run.
+            XCODE="/Applications/Xcode_26.3.0.app"
+            test -d "$XCODE"
+          else
+            XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          fi
           echo "Использую $XCODE"
           sudo xcode-select -s "$XCODE"
           swift --version

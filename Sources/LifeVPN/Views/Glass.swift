@@ -187,10 +187,14 @@ struct ObsidianBackground: View {
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var motionClock = BackgroundMotionClock()
+    @State private var windowActivity: BackgroundWindowActivity = .hidden
     let isAnimated: Bool
 
-    private var shouldAnimate: Bool { isAnimated && !reduceMotion && !reduceTransparency }
+    private var frameRate: Double? {
+        BackgroundMotionPolicy.frameRate(animated: isAnimated, reduceMotion: reduceMotion,
+                                         reduceTransparency: reduceTransparency, activity: windowActivity)
+    }
+    private var shouldAnimate: Bool { frameRate != nil }
 
     private struct Ribbon {
         let x: CGFloat, y: CGFloat          // центр, доли окна
@@ -220,20 +224,9 @@ struct ObsidianBackground: View {
         ZStack {
             palette.background
 
-            Group {
-                if shouldAnimate {
-                    TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
-                        Canvas { context, size in
-                            draw(&context, size: size, time: motionClock.time(at: ProcessInfo.processInfo.systemUptime))
-                        }
-                    }
-                } else {
-                    Canvas { context, size in
-                        draw(&context, size: size, time: motionClock.time(at: ProcessInfo.processInfo.systemUptime))
-                    }
-                }
+            BackgroundMotionCanvas(frameRate: frameRate) { context, size, phase in
+                draw(&context, size: size, time: phase)
             }
-            .drawingGroup()
 
             Image(nsImage: Grain.image)
                 .resizable(resizingMode: .tile)
@@ -249,12 +242,7 @@ struct ObsidianBackground: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .onChange(of: shouldAnimate, initial: true) { _, running in
-            motionClock.setRunning(running, at: ProcessInfo.processInfo.systemUptime)
-        }
-        .onDisappear {
-            motionClock.setRunning(false, at: ProcessInfo.processInfo.systemUptime)
-        }
+        .background { BackgroundWindowVisibility(activity: $windowActivity) }
     }
 
     private func draw(_ context: inout GraphicsContext, size: CGSize, time: TimeInterval) {

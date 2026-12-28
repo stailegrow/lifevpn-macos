@@ -721,6 +721,15 @@ enum SelfCheck {
             }
         }
 
+        check("Motion rates: foreground 30, visible inactive 10, hidden/accessibility/off paused") {
+            try equal(BackgroundMotionPolicy.frameRate(animated:true,reduceMotion:false,reduceTransparency:false,activity:.foreground),30,"active foreground")
+            try equal(BackgroundMotionPolicy.frameRate(animated:true,reduceMotion:false,reduceTransparency:false,activity:.visibleInactive),10,"visible inactive")
+            try equal(BackgroundMotionPolicy.frameRate(animated:true,reduceMotion:false,reduceTransparency:false,activity:.hidden),nil,"hidden")
+            try equal(BackgroundMotionPolicy.frameRate(animated:false,reduceMotion:false,reduceTransparency:false,activity:.foreground),nil,"setting off")
+            try equal(BackgroundMotionPolicy.frameRate(animated:true,reduceMotion:true,reduceTransparency:false,activity:.foreground),nil,"reduce motion")
+            try equal(BackgroundMotionPolicy.frameRate(animated:true,reduceMotion:false,reduceTransparency:true,activity:.visibleInactive),nil,"reduce transparency")
+        }
+
         check("живой фон: 1.25×, пауза и возобновление без скачков") {
             var clock = BackgroundMotionClock()
             try equal(clock.time(at: 100), 0, "не запущен")
